@@ -1,6 +1,7 @@
 use crate::models::{
     AppSettings, AttachmentItem, AttachmentPreview, CreateTaskInput, DailySummary,
-    LogPomodoroInput, PomodoroSession, StoreSnapshot, SubTaskItem, TaskItem, UpdateTaskInput,
+    LogPomodoroInput, MemoItem, PomodoroSession, StoreSnapshot, SubTaskItem, TaskItem,
+    UpdateTaskInput,
 };
 use crate::storage::{
     copy_dir_recursive, load_store_from_dir, persist_store, sanitize_settings, AppState,
@@ -292,6 +293,100 @@ pub fn delete_subtask(
     drop(guard);
     emit_data_changed(&app);
     Ok(updated)
+}
+
+#[tauri::command]
+pub fn create_memo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    content: String,
+    pinned: Option<bool>,
+) -> Result<MemoItem, String> {
+    let trimmed = content.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("随心记内容不能为空".to_string());
+    }
+    let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
+    let ts = now_iso();
+    let item = MemoItem {
+        id: Uuid::new_v4().to_string(),
+        content: trimmed,
+        pinned: pinned.unwrap_or(false),
+        completed: false,
+        completed_date: None,
+        completed_at: None,
+        created_at: ts.clone(),
+        updated_at: ts,
+    };
+    guard.data.memos.push(item.clone());
+    persist_store(&mut guard)?;
+    drop(guard);
+    emit_data_changed(&app);
+    Ok(item)
+}
+
+#[tauri::command]
+pub fn update_memo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    content: Option<String>,
+    pinned: Option<bool>,
+    completed: Option<bool>,
+) -> Result<MemoItem, String> {
+    let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
+    let updated = {
+        let memo = guard
+            .data
+            .memos
+            .iter_mut()
+            .find(|m| m.id == id)
+            .ok_or_else(|| "未找到该随心记".to_string())?;
+        if let Some(new_content) = content {
+            let trimmed = new_content.trim().to_string();
+            if trimmed.is_empty() {
+                return Err("随心记内容不能为空".to_string());
+            }
+            memo.content = trimmed;
+        }
+        if let Some(p) = pinned {
+            memo.pinned = p;
+        }
+        if let Some(done) = completed {
+            memo.completed = done;
+            if done {
+                let now = Local::now();
+                memo.completed_date = Some(now.format("%Y-%m-%d").to_string());
+                memo.completed_at = Some(now.to_rfc3339());
+            } else {
+                memo.completed_date = None;
+                memo.completed_at = None;
+            }
+        }
+        memo.updated_at = now_iso();
+        memo.clone()
+    };
+    persist_store(&mut guard)?;
+    drop(guard);
+    emit_data_changed(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn delete_memo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
+    let before = guard.data.memos.len();
+    guard.data.memos.retain(|m| m.id != id);
+    if guard.data.memos.len() != before {
+        persist_store(&mut guard)?;
+        drop(guard);
+        emit_data_changed(&app);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -732,6 +827,15 @@ pub fn generate_export_text(
             dates.insert(t.date.clone(), ());
         }
     }
+    for m in &guard.data.memos {
+        if m.completed {
+            if let Some(cd) = &m.completed_date {
+                if cd >= &start_date && cd <= &end_date {
+                    dates.insert(cd.clone(), ());
+                }
+            }
+        }
+    }
     if include_summary {
         for d in guard.data.summaries.keys() {
             if d >= &start_date && d <= &end_date {
@@ -807,6 +911,28 @@ pub fn generate_export_text(
                     } else {
                         out.push_str(&format!("    {} {}\n", smark, sub.title));
                     }
+                }
+            }
+            out.push('\n');
+        }
+
+        let day_done_memos: Vec<&MemoItem> = guard
+            .data
+            .memos
+            .iter()
+            .filter(|m| m.completed && m.completed_date.as_deref() == Some(date.as_str()))
+            .collect();
+        if !day_done_memos.is_empty() {
+            if is_md {
+                out.push_str("### 随心记（当日完成）\n");
+            } else {
+                out.push_str("随心记（当日完成）：\n");
+            }
+            for m in day_done_memos {
+                if is_md {
+                    out.push_str(&format!("- [x] {}\n", m.content));
+                } else {
+                    out.push_str(&format!("  [x] {}\n", m.content));
                 }
             }
             out.push('\n');

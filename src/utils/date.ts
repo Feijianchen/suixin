@@ -47,6 +47,17 @@ export function getFriendlyDateTitle(iso: string): {
   };
 }
 
+export function shiftYearMonth(
+  year: number,
+  monthIndex0: number,
+  deltaMonths: number
+): { year: number; month: number } {
+  const total = year * 12 + monthIndex0 + deltaMonths;
+  const nextYear = Math.floor(total / 12);
+  const nextMonth = ((total % 12) + 12) % 12;
+  return { year: nextYear, month: nextMonth };
+}
+
 export function getMonthDaysGrid(year: number, monthIndex0: number): {
   date: string;
   day: number;

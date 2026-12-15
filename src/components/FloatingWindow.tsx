@@ -8,6 +8,8 @@ import {
   Pin,
   PinOff,
   Plus,
+  Sparkles,
+  Star,
   X,
 } from "lucide-react";
 import { api, isTauriRuntime } from "../services/api";
@@ -23,6 +25,7 @@ import {
 
 export const FloatingWindow: React.FC = () => {
   const [store, setStore] = useState<StoreData | null>(null);
+  const [tab, setTab] = useState<"today" | "memo">("today");
   const [quickInput, setQuickInput] = useState("");
   const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(new Set());
   const opacityTimerRef = useRef<number | null>(null);
@@ -71,6 +74,16 @@ export const FloatingWindow: React.FC = () => {
       });
   }, [store, today]);
 
+  const activeMemos = useMemo(() => {
+    if (!store) return [];
+    return (store.memos ?? [])
+      .filter((m) => !m.completed)
+      .sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+  }, [store]);
+
   const opacity = store?.settings.floatingOpacity ?? 0.94;
   const pinned = store?.settings.floatingAlwaysOnTop ?? true;
 
@@ -78,13 +91,17 @@ export const FloatingWindow: React.FC = () => {
     e.preventDefault();
     const raw = quickInput.trim();
     if (!raw) return;
-    const parsed = parseNaturalTimeFromInput(raw);
-    await api.createTask({
-      date: today,
-      title: parsed.title,
-      startTime: parsed.startTime,
-      endTime: parsed.endTime,
-    });
+    if (tab === "memo") {
+      await api.createMemo(raw, false);
+    } else {
+      const parsed = parseNaturalTimeFromInput(raw);
+      await api.createTask({
+        date: today,
+        title: parsed.title,
+        startTime: parsed.startTime,
+        endTime: parsed.endTime,
+      });
+    }
     setQuickInput("");
   };
 
@@ -157,6 +174,33 @@ export const FloatingWindow: React.FC = () => {
         </div>
       </div>
 
+      {/* Mode switcher (Today vs Quick Memo) */}
+      <div className="flex items-center gap-1 border-b border-slate-200/60 px-3 py-1.5 text-[11px] dark:border-slate-800/70">
+        <button
+          type="button"
+          onClick={() => setTab("today")}
+          className={`flex-1 rounded-md py-1 font-medium transition ${
+            tab === "today"
+              ? "bg-sky-500 text-white"
+              : "text-slate-500 hover:bg-slate-100/80 dark:text-slate-400 dark:hover:bg-slate-800/60"
+          }`}
+        >
+          今日计划 ({doneCount}/{todayTasks.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("memo")}
+          className={`flex flex-1 items-center justify-center gap-1 rounded-md py-1 font-medium transition ${
+            tab === "memo"
+              ? "bg-amber-500 text-white"
+              : "text-slate-500 hover:bg-slate-100/80 dark:text-slate-400 dark:hover:bg-slate-800/60"
+          }`}
+        >
+          <Sparkles className="h-3 w-3" />
+          随心记 ({activeMemos.length})
+        </button>
+      </div>
+
       {/* Compact Quick Input */}
       <form
         onSubmit={handleAdd}
@@ -168,7 +212,11 @@ export const FloatingWindow: React.FC = () => {
             type="text"
             value={quickInput}
             onChange={(e) => setQuickInput(e.target.value)}
-            placeholder="快速添加（支持 14:00-16:00 事件）"
+            placeholder={
+              tab === "memo"
+                ? "快速添加一条随心记..."
+                : "快速添加（支持 14:00-16:00 事件）"
+            }
             className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 outline-none placeholder:text-slate-400 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
         </div>
@@ -176,7 +224,34 @@ export const FloatingWindow: React.FC = () => {
 
       {/* Checklist */}
       <div className="flex-1 overflow-y-auto px-2.5 py-2">
-        {todayTasks.length === 0 ? (
+        {tab === "memo" ? (
+          activeMemos.length === 0 ? (
+            <div className="flex h-full items-center justify-center text-xs text-slate-400 dark:text-slate-500">
+              暂无待办随心记
+            </div>
+          ) : (
+            <div className="space-y-1">
+              {activeMemos.map((memo) => (
+                <button
+                  key={memo.id}
+                  type="button"
+                  onClick={() =>
+                    api.updateMemo(memo.id, { completed: true })
+                  }
+                  className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-amber-50/70 dark:hover:bg-slate-800/60"
+                >
+                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-300 dark:border-slate-600" />
+                  <span className="min-w-0 flex-1 text-xs leading-snug break-words text-slate-800 dark:text-slate-100">
+                    {memo.pinned && (
+                      <Star className="mr-1 inline h-3 w-3 -translate-y-[1px] fill-amber-400 text-amber-500" />
+                    )}
+                    {memo.content}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )
+        ) : todayTasks.length === 0 ? (
           <div className="flex h-full items-center justify-center text-xs text-slate-400 dark:text-slate-500">
             今天暂无待办计划
           </div>

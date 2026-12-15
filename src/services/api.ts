@@ -12,12 +12,14 @@ import type {
   AttachmentPreview,
   CreateTaskInput,
   DailySummary,
+  MemoItem,
   PomodoroSession,
   StoreData,
   StoreSnapshot,
   TaskItem,
   UpdateTaskInput,
 } from "../types";
+import { getTodayISO } from "../utils/date";
 
 export function isTauriRuntime(): boolean {
   return (
@@ -73,6 +75,8 @@ function defaultSettings(): AppSettings {
     summaryWidth: 400,
     attachmentsOpen: true,
     attachmentsHeight: 220,
+    memoPanelOpen: true,
+    memoPanelHeight: 210,
   };
 }
 
@@ -87,6 +91,7 @@ function readLocalStore(): StoreData {
           ...t,
           subtasks: t.subtasks ?? [],
         })),
+        memos: parsed.memos ?? [],
         summaries: parsed.summaries ?? {},
         attachments: parsed.attachments ?? [],
         pomodoroSessions: parsed.pomodoroSessions ?? [],
@@ -99,6 +104,7 @@ function readLocalStore(): StoreData {
   return {
     version: 1,
     tasks: [],
+    memos: [],
     summaries: {},
     attachments: [],
     pomodoroSessions: [],
@@ -147,6 +153,16 @@ function generateBrowserExportText(
   for (const t of store.tasks) {
     if (t.date >= params.startDate && t.date <= params.endDate) dateSet.add(t.date);
   }
+  for (const m of store.memos ?? []) {
+    if (
+      m.completed &&
+      m.completedDate &&
+      m.completedDate >= params.startDate &&
+      m.completedDate <= params.endDate
+    ) {
+      dateSet.add(m.completedDate);
+    }
+  }
   if (params.includeSummary) {
     for (const d of Object.keys(store.summaries)) {
       if (d >= params.startDate && d <= params.endDate) dateSet.add(d);
@@ -193,6 +209,16 @@ function generateBrowserExportText(
           const sm = sub.completed ? "[x]" : "[ ]";
           out += isMd ? `  - ${sm} ${sub.title}\n` : `    ${sm} ${sub.title}\n`;
         }
+      }
+      out += "\n";
+    }
+    const dayDoneMemos = (store.memos ?? []).filter(
+      (m) => m.completed && m.completedDate === date
+    );
+    if (dayDoneMemos.length > 0) {
+      out += isMd ? "### 随心记（当日完成）\n" : "随心记（当日完成）：\n";
+      for (const m of dayDoneMemos) {
+        out += isMd ? `- [x] ${m.content}\n` : `  [x] ${m.content}\n`;
       }
       out += "\n";
     }
@@ -339,6 +365,69 @@ export const api = {
     task.subtasks = (task.subtasks ?? []).filter((s) => s.id !== subtaskId);
     writeLocalStore(store);
     return task;
+  },
+
+  async createMemo(content: string, pinned = false): Promise<MemoItem> {
+    if (isTauriRuntime()) {
+      return invoke<MemoItem>("create_memo", { content, pinned });
+    }
+    const store = readLocalStore();
+    const ts = new Date().toISOString();
+    const item: MemoItem = {
+      id: crypto.randomUUID(),
+      content: content.trim(),
+      pinned,
+      completed: false,
+      completedDate: null,
+      completedAt: null,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    store.memos = store.memos ?? [];
+    store.memos.push(item);
+    writeLocalStore(store);
+    return item;
+  },
+
+  async updateMemo(
+    id: string,
+    patch: { content?: string; pinned?: boolean; completed?: boolean }
+  ): Promise<MemoItem> {
+    if (isTauriRuntime()) {
+      return invoke<MemoItem>("update_memo", {
+        id,
+        content: patch.content ?? null,
+        pinned: patch.pinned ?? null,
+        completed: patch.completed ?? null,
+      });
+    }
+    const store = readLocalStore();
+    const memo = (store.memos ?? []).find((m) => m.id === id);
+    if (!memo) throw new Error("未找到该随心记");
+    if (patch.content !== undefined) memo.content = patch.content.trim();
+    if (patch.pinned !== undefined) memo.pinned = patch.pinned;
+    if (patch.completed !== undefined) {
+      memo.completed = patch.completed;
+      if (patch.completed) {
+        memo.completedDate = getTodayISO();
+        memo.completedAt = new Date().toISOString();
+      } else {
+        memo.completedDate = null;
+        memo.completedAt = null;
+      }
+    }
+    memo.updatedAt = new Date().toISOString();
+    writeLocalStore(store);
+    return memo;
+  },
+
+  async deleteMemo(id: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return invoke("delete_memo", { id });
+    }
+    const store = readLocalStore();
+    store.memos = (store.memos ?? []).filter((m) => m.id !== id);
+    writeLocalStore(store);
   },
 
   async batchUpdateTasks(ids: string[], completed: boolean): Promise<void> {

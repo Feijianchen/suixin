@@ -19,6 +19,7 @@ import {
   getTodayISO,
   getWeekdayLabel,
   parseISODate,
+  shiftYearMonth,
   timeToMinutes,
 } from "../utils/date";
 
@@ -55,8 +56,8 @@ export const MonthOverview: React.FC<MonthOverviewProps> = ({
   const monthPrefix = `${calendarMonth.year}-${String(calendarMonth.month + 1).padStart(2, "0")}`;
 
   const shiftMonth = (delta: number) => {
-    const d = new Date(calendarMonth.year, calendarMonth.month + delta, 1);
-    onChangeCalendarMonth(d.getFullYear(), d.getMonth());
+    const next = shiftYearMonth(calendarMonth.year, calendarMonth.month, delta);
+    onChangeCalendarMonth(next.year, next.month);
     setSelectedIds(new Set());
   };
 

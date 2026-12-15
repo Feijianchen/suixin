@@ -21,6 +21,17 @@ export interface TaskItem {
   updatedAt: string;
 }
 
+export interface MemoItem {
+  id: string;
+  content: string;
+  pinned: boolean;
+  completed: boolean;
+  completedDate: string | null; // YYYY-MM-DD
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DailySummary {
   date: string; // YYYY-MM-DD
   content: string;
@@ -64,11 +75,14 @@ export interface AppSettings {
   summaryWidth: number;
   attachmentsOpen: boolean;
   attachmentsHeight: number;
+  memoPanelOpen: boolean;
+  memoPanelHeight: number;
 }
 
 export interface StoreData {
   version: number;
   tasks: TaskItem[];
+  memos: MemoItem[];
   summaries: Record<string, DailySummary>;
   attachments: AttachmentItem[];
   pomodoroSessions: PomodoroSession[];
@@ -107,4 +121,4 @@ export interface AttachmentPreview {
   truncated: boolean;
 }
 
-export type MainView = "today" | "month" | "pomodoro" | "export";
+export type MainView = "today" | "memo" | "month" | "pomodoro" | "export";

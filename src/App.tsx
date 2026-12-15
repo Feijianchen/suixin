@@ -11,10 +11,11 @@ import type {
   TaskItem,
   UpdateTaskInput,
 } from "./types";
-import { getTodayISO, parseISODate } from "./utils/date";
+import { getTodayISO, parseISODate, shiftYearMonth } from "./utils/date";
 import { Sidebar } from "./components/Sidebar";
 import { TaskPanel } from "./components/TaskPanel";
 import { SummaryPanel } from "./components/SummaryPanel";
+import { MemoPanel } from "./components/MemoPanel";
 import { MonthOverview } from "./components/MonthOverview";
 import { PomodoroView, type TimerMode } from "./components/PomodoroView";
 import { ExportSettingsView } from "./components/ExportSettingsView";
@@ -85,12 +86,15 @@ const MainApp: React.FC = () => {
   const [sidebarWidth, setSidebarWidth] = useState(248);
   const [summaryWidth, setSummaryWidth] = useState(400);
   const [attachmentsHeight, setAttachmentsHeight] = useState(220);
+  const [memoPanelHeight, setMemoPanelHeight] = useState(210);
   const sidebarWidthRef = useRef(sidebarWidth);
   const summaryWidthRef = useRef(summaryWidth);
   const attachmentsHeightRef = useRef(attachmentsHeight);
+  const memoPanelHeightRef = useRef(memoPanelHeight);
   sidebarWidthRef.current = sidebarWidth;
   summaryWidthRef.current = summaryWidth;
   attachmentsHeightRef.current = attachmentsHeight;
+  memoPanelHeightRef.current = memoPanelHeight;
 
   // Persistent Pomodoro / Countdown state
   const [timerMode, setTimerMode] = useState<TimerMode>("pomodoro");
@@ -119,6 +123,7 @@ const MainApp: React.FC = () => {
       setSidebarWidth(snap.data.settings.sidebarWidth ?? 248);
       setSummaryWidth(snap.data.settings.summaryWidth ?? 400);
       setAttachmentsHeight(snap.data.settings.attachmentsHeight ?? 220);
+      setMemoPanelHeight(snap.data.settings.memoPanelHeight ?? 210);
     } catch (err) {
       showToast(`加载数据失败: ${String(err)}`);
     }
@@ -350,6 +355,32 @@ const MainApp: React.FC = () => {
   const taskPanelOpen = store.settings.taskPanelOpen ?? true;
   const summaryPanelOpen = store.settings.summaryPanelOpen ?? true;
   const attachmentsOpen = store.settings.attachmentsOpen ?? true;
+  const memoPanelOpen = store.settings.memoPanelOpen ?? true;
+  const memos = store.memos ?? [];
+
+  const handleUpdateMemo = async (
+    id: string,
+    patch: { content?: string; pinned?: boolean; completed?: boolean }
+  ) => {
+    const target = memos.find((m) => m.id === id);
+    await api.updateMemo(id, patch);
+    if (patch.completed === true) {
+      showToast(
+        `已完成「${target?.content ?? "随心记"}」，已按天归档至 ${getTodayISO()}`
+      );
+    } else if (patch.completed === false) {
+      showToast("已恢复回随心记待办面板");
+    }
+  };
+
+  const handlePromoteMemoToTask = async (
+    memo: { id: string; content: string },
+    date: string
+  ) => {
+    await api.createTask({ date, title: memo.content });
+    await api.deleteMemo(memo.id);
+    showToast(`已转入 ${date} 的日计划`);
+  };
 
   const dayTasks = store.tasks.filter((t) => t.date === selectedDate);
   const todayTasks = store.tasks.filter((t) => t.date === today);
@@ -374,7 +405,11 @@ const MainApp: React.FC = () => {
         }}
         calendarMonth={calendarMonth}
         onChangeCalendarMonth={(year, month) => setCalendarMonth({ year, month })}
+        onShiftCalendarMonth={(delta) =>
+          setCalendarMonth((prev) => shiftYearMonth(prev.year, prev.month, delta))
+        }
         tasks={store.tasks}
+        memos={memos}
         summaries={store.summaries}
         attachments={store.attachments}
         theme={store.settings.theme}
@@ -413,67 +448,122 @@ const MainApp: React.FC = () => {
       <main className="flex min-w-0 flex-1 overflow-hidden">
         {activeView === "today" && (
           <>
-            {/* Pane 2: Center Task Panel (collapsible) */}
+            {/* Pane 2: Center Column (Day Plan + Independent Persistent Quick Memo Dock) */}
             {taskPanelOpen ? (
-              <TaskPanel
-                selectedDate={selectedDate}
-                onSelectDate={(d) => {
-                  setSelectedDate(d);
-                  const parsed = parseISODate(d);
-                  setCalendarMonth({
-                    year: parsed.getFullYear(),
-                    month: parsed.getMonth(),
-                  });
-                }}
-                tasks={store.tasks}
-                summaries={store.summaries}
-                attachments={store.attachments}
-                summaryPanelOpen={summaryPanelOpen}
-                onToggleSummaryPanel={() =>
-                  void updateSettings({
-                    ...store.settings,
-                    summaryPanelOpen: !summaryPanelOpen,
-                    taskPanelOpen: true,
-                  })
-                }
-                onCreateTask={async (input: CreateTaskInput) => {
-                  await api.createTask(input);
-                }}
-                onUpdateTask={async (input: UpdateTaskInput) => {
-                  await api.updateTask(input);
-                }}
-                onDeleteTask={async (id: string) => {
-                  await api.deleteTask(id);
-                }}
-                onAddSubtask={async (taskId, title) => {
-                  await api.addSubtask(taskId, title);
-                }}
-                onUpdateSubtask={async (taskId, subtaskId, patch) => {
-                  await api.updateSubtask(taskId, subtaskId, patch);
-                }}
-                onDeleteSubtask={async (taskId, subtaskId) => {
-                  await api.deleteSubtask(taskId, subtaskId);
-                }}
-                onReorderTasks={async (date, orderedIds) => {
-                  await api.reorderTasks(date, orderedIds);
-                }}
-                onPostponeUnfinished={async (fromDate, toDate) => {
-                  const count = await api.postponeUnfinishedTasks(fromDate, toDate);
-                  if (count > 0) {
-                    showToast(`已将 ${count} 项未完成计划顺延至 ${toDate}`);
+              <div className="flex h-full min-w-[280px] flex-1 flex-col overflow-hidden">
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <TaskPanel
+                    selectedDate={selectedDate}
+                    onSelectDate={(d) => {
+                      setSelectedDate(d);
+                      const parsed = parseISODate(d);
+                      setCalendarMonth({
+                        year: parsed.getFullYear(),
+                        month: parsed.getMonth(),
+                      });
+                    }}
+                    tasks={store.tasks}
+                    summaries={store.summaries}
+                    attachments={store.attachments}
+                    summaryPanelOpen={summaryPanelOpen}
+                    onToggleSummaryPanel={() =>
+                      void updateSettings({
+                        ...store.settings,
+                        summaryPanelOpen: !summaryPanelOpen,
+                        taskPanelOpen: true,
+                      })
+                    }
+                    onCreateTask={async (input: CreateTaskInput) => {
+                      await api.createTask(input);
+                    }}
+                    onUpdateTask={async (input: UpdateTaskInput) => {
+                      await api.updateTask(input);
+                    }}
+                    onDeleteTask={async (id: string) => {
+                      await api.deleteTask(id);
+                    }}
+                    onAddSubtask={async (taskId, title) => {
+                      await api.addSubtask(taskId, title);
+                    }}
+                    onUpdateSubtask={async (taskId, subtaskId, patch) => {
+                      await api.updateSubtask(taskId, subtaskId, patch);
+                    }}
+                    onDeleteSubtask={async (taskId, subtaskId) => {
+                      await api.deleteSubtask(taskId, subtaskId);
+                    }}
+                    onReorderTasks={async (date, orderedIds) => {
+                      await api.reorderTasks(date, orderedIds);
+                    }}
+                    onPostponeUnfinished={async (fromDate, toDate) => {
+                      const count = await api.postponeUnfinishedTasks(
+                        fromDate,
+                        toDate
+                      );
+                      if (count > 0) {
+                        showToast(`已将 ${count} 项未完成计划顺延至 ${toDate}`);
+                      }
+                    }}
+                    onFocusTaskInPomodoro={(task: TaskItem) => {
+                      setLinkedTaskId(task.id);
+                      setTimerMode("pomodoro");
+                      if (!timerRunning) {
+                        const dur = pomoMinutesSetting * 60;
+                        setTotalSeconds(dur);
+                        setRemainingSeconds(dur);
+                      }
+                      setActiveView("pomodoro");
+                    }}
+                  />
+                </div>
+
+                {memoPanelOpen && (
+                  <ResizeHandle
+                    direction="vertical"
+                    onDelta={(delta) =>
+                      setMemoPanelHeight((h) =>
+                        Math.max(110, Math.min(440, h - delta))
+                      )
+                    }
+                    onDragEnd={() =>
+                      void updateSettings({
+                        ...store.settings,
+                        memoPanelHeight: memoPanelHeightRef.current,
+                      })
+                    }
+                    onReset={() => {
+                      setMemoPanelHeight(210);
+                      void updateSettings({
+                        ...store.settings,
+                        memoPanelHeight: 210,
+                      });
+                    }}
+                    title="上下拖动调整随心记板块高度（双击恢复默认）"
+                  />
+                )}
+
+                <MemoPanel
+                  variant="dock"
+                  memos={memos}
+                  selectedDate={selectedDate}
+                  open={memoPanelOpen}
+                  height={memoPanelHeight}
+                  onToggleOpen={() =>
+                    void updateSettings({
+                      ...store.settings,
+                      memoPanelOpen: !memoPanelOpen,
+                    })
                   }
-                }}
-                onFocusTaskInPomodoro={(task: TaskItem) => {
-                  setLinkedTaskId(task.id);
-                  setTimerMode("pomodoro");
-                  if (!timerRunning) {
-                    const dur = pomoMinutesSetting * 60;
-                    setTotalSeconds(dur);
-                    setRemainingSeconds(dur);
-                  }
-                  setActiveView("pomodoro");
-                }}
-              />
+                  onExpandToPage={() => setActiveView("memo")}
+                  onCreateMemo={async (content, pinned) => {
+                    await api.createMemo(content, pinned);
+                  }}
+                  onUpdateMemo={handleUpdateMemo}
+                  onDeleteMemo={async (id) => {
+                    await api.deleteMemo(id);
+                  }}
+                  onPromoteToDayTask={handlePromoteMemoToTask}
+                />
+              </div>
             ) : (
               /* Collapsed edge tab for Center Task Panel */
               <button
@@ -618,6 +708,22 @@ const MainApp: React.FC = () => {
           </>
         )}
 
+        {activeView === "memo" && (
+          <MemoPanel
+            variant="page"
+            memos={memos}
+            selectedDate={selectedDate}
+            onCreateMemo={async (content, pinned) => {
+              await api.createMemo(content, pinned);
+            }}
+            onUpdateMemo={handleUpdateMemo}
+            onDeleteMemo={async (id) => {
+              await api.deleteMemo(id);
+            }}
+            onPromoteToDayTask={handlePromoteMemoToTask}
+          />
+        )}
+
         {activeView === "month" && (
           <MonthOverview
             calendarMonth={calendarMonth}
@@ -715,9 +821,11 @@ const MainApp: React.FC = () => {
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         tasks={store.tasks}
+        memos={memos}
         summaries={store.summaries}
         attachments={store.attachments}
         onJumpToDate={jumpToDate}
+        onJumpToMemo={() => setActiveView("memo")}
       />
 
       {/* Toast */}

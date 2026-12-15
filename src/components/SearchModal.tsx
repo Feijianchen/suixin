@@ -5,27 +5,32 @@ import {
   FileText,
   Paperclip,
   Search,
+  Sparkles,
   X,
 } from "lucide-react";
-import type { AttachmentItem, DailySummary, TaskItem } from "../types";
+import type { AttachmentItem, DailySummary, MemoItem, TaskItem } from "../types";
 import { formatTimeRange } from "../utils/date";
 
 interface SearchModalProps {
   open: boolean;
   onClose: () => void;
   tasks: TaskItem[];
+  memos: MemoItem[];
   summaries: Record<string, DailySummary>;
   attachments: AttachmentItem[];
   onJumpToDate: (date: string) => void;
+  onJumpToMemo: () => void;
 }
 
 export const SearchModal: React.FC<SearchModalProps> = ({
   open,
   onClose,
   tasks,
+  memos,
   summaries,
   attachments,
   onJumpToDate,
+  onJumpToMemo,
 }) => {
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -39,7 +44,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return { tasks: [], summaries: [], attachments: [] };
+    if (!q) return { tasks: [], memos: [], summaries: [], attachments: [] };
 
     const matchedTasks = tasks
       .filter(
@@ -50,6 +55,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       )
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 12);
+
+    const matchedMemos = memos
+      .filter((m) => m.content.toLowerCase().includes(q))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 10);
 
     const matchedSummaries = Object.values(summaries)
       .filter((s) => s.content.toLowerCase().includes(q))
@@ -63,15 +73,17 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
     return {
       tasks: matchedTasks,
+      memos: matchedMemos,
       summaries: matchedSummaries,
       attachments: matchedAttachments,
     };
-  }, [query, tasks, summaries, attachments]);
+  }, [query, tasks, memos, summaries, attachments]);
 
   if (!open) return null;
 
   const hasAny =
     results.tasks.length +
+      results.memos.length +
       results.summaries.length +
       results.attachments.length >
     0;
@@ -147,6 +159,42 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                         )}
                         <span className="truncate text-slate-700 dark:text-slate-200">
                           {t.title}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {results.memos.length > 0 && (
+                <div>
+                  <div className="mb-1.5 px-2 text-[11px] font-semibold text-slate-400">
+                    随心记
+                  </div>
+                  <div className="space-y-0.5">
+                    {results.memos.map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() => {
+                          onJumpToMemo();
+                          onClose();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800/70"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span className="shrink-0 text-[11px] text-slate-400 tabular-nums">
+                          {m.completed
+                            ? `${m.completedDate ?? ""} 已完成`
+                            : "待处理"}
+                        </span>
+                        <span
+                          className={`truncate ${
+                            m.completed
+                              ? "text-slate-400 line-through"
+                              : "text-slate-700 dark:text-slate-200"
+                          }`}
+                        >
+                          {m.content}
                         </span>
                       </button>
                     ))}

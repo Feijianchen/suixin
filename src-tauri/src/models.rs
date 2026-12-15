@@ -39,6 +39,23 @@ pub struct TaskItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MemoItem {
+    pub id: String,
+    pub content: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub completed: bool,
+    #[serde(default)]
+    pub completed_date: Option<String>,
+    #[serde(default)]
+    pub completed_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DailySummary {
     pub date: String,
     pub content: String,
@@ -103,6 +120,10 @@ pub struct AppSettings {
     pub attachments_open: bool,
     #[serde(default = "default_attachments_height")]
     pub attachments_height: f64,
+    #[serde(default = "default_true")]
+    pub memo_panel_open: bool,
+    #[serde(default = "default_memo_panel_height")]
+    pub memo_panel_height: f64,
 }
 
 fn default_theme() -> String {
@@ -132,6 +153,9 @@ fn default_summary_width() -> f64 {
 fn default_attachments_height() -> f64 {
     220.0
 }
+fn default_memo_panel_height() -> f64 {
+    210.0
+}
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -151,6 +175,8 @@ impl Default for AppSettings {
             summary_width: default_summary_width(),
             attachments_open: true,
             attachments_height: default_attachments_height(),
+            memo_panel_open: true,
+            memo_panel_height: default_memo_panel_height(),
         }
     }
 }
@@ -162,6 +188,8 @@ pub struct StoreData {
     pub version: u32,
     #[serde(default)]
     pub tasks: Vec<TaskItem>,
+    #[serde(default)]
+    pub memos: Vec<MemoItem>,
     #[serde(default)]
     pub summaries: HashMap<String, DailySummary>,
     #[serde(default)]
@@ -181,6 +209,7 @@ impl Default for StoreData {
         Self {
             version: 1,
             tasks: Vec::new(),
+            memos: Vec::new(),
             summaries: HashMap::new(),
             attachments: Vec::new(),
             pomodoro_sessions: Vec::new(),

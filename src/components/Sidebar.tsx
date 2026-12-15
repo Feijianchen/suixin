@@ -1,6 +1,7 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import {
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -10,10 +11,17 @@ import {
   PanelLeftOpen,
   PictureInPicture2,
   Search,
+  Sparkles,
   Sun,
   Timer,
 } from "lucide-react";
-import type { AttachmentItem, DailySummary, MainView, TaskItem } from "../types";
+import type {
+  AttachmentItem,
+  DailySummary,
+  MainView,
+  MemoItem,
+  TaskItem,
+} from "../types";
 import { isTauriRuntime } from "../services/api";
 import { getMonthDaysGrid, getTodayISO, parseISODate } from "../utils/date";
 
@@ -27,7 +35,9 @@ interface SidebarProps {
   onSelectDate: (date: string) => void;
   calendarMonth: { year: number; month: number }; // month: 0..11
   onChangeCalendarMonth: (year: number, month: number) => void;
+  onShiftCalendarMonth: (deltaMonths: number) => void;
   tasks: TaskItem[];
+  memos: MemoItem[];
   summaries: Record<string, DailySummary>;
   attachments: AttachmentItem[];
   theme: string;
@@ -38,6 +48,20 @@ interface SidebarProps {
 }
 
 const WEEKDAY_HEADERS = ["一", "二", "三", "四", "五", "六", "日"];
+const MONTH_LABELS = [
+  "1月",
+  "2月",
+  "3月",
+  "4月",
+  "5月",
+  "6月",
+  "7月",
+  "8月",
+  "9月",
+  "10月",
+  "11月",
+  "12月",
+];
 
 export const Sidebar: React.FC<SidebarProps> = ({
   collapsed,
@@ -49,7 +73,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectDate,
   calendarMonth,
   onChangeCalendarMonth,
+  onShiftCalendarMonth,
   tasks,
+  memos,
   summaries,
   attachments,
   theme,
@@ -59,6 +85,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   pomodoroBadge,
 }) => {
   const today = getTodayISO();
+  const [showMonthPicker, setShowMonthPicker] = useState(false);
+  const activeMemoCount = useMemo(
+    () => memos.filter((m) => !m.completed).length,
+    [memos]
+  );
 
   const dayMeta = useMemo(() => {
     const map = new Map<
@@ -107,8 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   const shiftMonth = (delta: number) => {
-    const d = new Date(calendarMonth.year, calendarMonth.month + delta, 1);
-    onChangeCalendarMonth(d.getFullYear(), d.getMonth());
+    onShiftCalendarMonth(delta);
   };
 
   const jumpToday = () => {
@@ -116,6 +146,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onChangeCalendarMonth(d.getFullYear(), d.getMonth());
     onSelectDate(today);
     onSelectView("today");
+    setShowMonthPicker(false);
   };
 
   const navItems: {
@@ -128,6 +159,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: "today",
       label: "日计划",
       icon: <ListTodo className="h-4 w-4" />,
+    },
+    {
+      id: "memo",
+      label: "随心记",
+      icon: <Sparkles className="h-4 w-4" />,
+      extra:
+        activeMemoCount > 0 ? (
+          <span className="ml-auto rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 tabular-nums dark:text-amber-300">
+            {activeMemoCount}
+          </span>
+        ) : null,
     },
     {
       id: "month",
@@ -192,6 +234,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }`}
               >
                 {item.icon}
+                {item.id === "memo" && activeMemoCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-amber-500" />
+                )}
                 {item.id === "pomodoro" && pomodoroBadge?.running && (
                   <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500" />
                 )}
@@ -312,102 +357,178 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Mini Calendar */}
       <div className="mt-4 flex-1 overflow-y-auto px-3 pb-3">
         <div className="rounded-xl border border-slate-200/75 bg-white/85 p-2.5 dark:border-slate-800/80 dark:bg-slate-900/55">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-              {calendarMonth.year}年{calendarMonth.month + 1}月
-            </span>
-            <div className="flex items-center gap-0.5">
+          <div className="mb-2 flex items-center justify-between gap-1">
+            <button
+              type="button"
+              onClick={() => setShowMonthPicker((v) => !v)}
+              title="点击快速选择年份和月份"
+              className="flex min-w-0 items-center gap-0.5 rounded-md px-1 py-0.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <span className="truncate tabular-nums">
+                {calendarMonth.year}年{calendarMonth.month + 1}月
+              </span>
+              <ChevronDown
+                className={`h-3 w-3 shrink-0 text-slate-400 transition-transform ${
+                  showMonthPicker ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            <div className="relative z-10 flex shrink-0 items-center gap-0.5">
               <button
+                type="button"
                 onClick={jumpToday}
-                className="rounded px-1.5 py-0.5 text-[11px] font-medium text-sky-600 hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/10"
+                className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-sky-600 transition hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/10"
               >
                 今天
               </button>
               <button
-                onClick={() => shiftMonth(-1)}
-                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                type="button"
+                aria-label="上个月"
+                title="上个月"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  shiftMonth(-1);
+                }}
+                className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
               <button
-                onClick={() => shiftMonth(1)}
-                className="flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                type="button"
+                aria-label="下个月"
+                title="下个月"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  shiftMonth(1);
+                }}
+                className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
 
-          <div className="mb-1 grid grid-cols-7 text-center text-[10px] font-medium text-slate-400 dark:text-slate-500">
-            {WEEKDAY_HEADERS.map((w) => (
-              <div key={w} className="py-0.5">
-                {w}
-              </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-7 gap-y-0.5 text-center">
-            {cells.map((cell) => {
-              const isSelected = cell.date === selectedDate;
-              const isToday = cell.date === today;
-              const meta = dayMeta.get(cell.date);
-              const hasPending = meta && meta.total > meta.done;
-              const allDone = meta && meta.total > 0 && meta.total === meta.done;
-              const hasNote = meta && (meta.hasSummary || meta.hasDocs);
-
-              return (
+          {showMonthPicker ? (
+            <div className="py-1">
+              <div className="mb-2 flex items-center justify-between px-1">
                 <button
-                  key={cell.date}
-                  onClick={() => {
-                    onSelectDate(cell.date);
-                    if (!cell.inCurrentMonth) {
-                      const d = parseISODate(cell.date);
-                      onChangeCalendarMonth(d.getFullYear(), d.getMonth());
-                    }
-                    if (activeView !== "today") {
-                      onSelectView("today");
-                    }
-                  }}
-                  className={`relative flex h-7 flex-col items-center justify-center rounded-lg text-[11px] tabular-nums transition ${
-                    isSelected
-                      ? "bg-sky-500 font-semibold text-white shadow-xs"
-                      : isToday
-                        ? "bg-sky-50 font-semibold text-sky-600 dark:bg-sky-500/15 dark:text-sky-300"
-                        : cell.inCurrentMonth
-                          ? "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                          : "text-slate-300 hover:bg-slate-100/60 dark:text-slate-600 dark:hover:bg-slate-800/40"
-                  }`}
+                  type="button"
+                  onClick={() =>
+                    onChangeCalendarMonth(calendarMonth.year - 1, calendarMonth.month)
+                  }
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
-                  <span className="leading-none">{cell.day}</span>
-                  {(hasPending || allDone || hasNote) && (
-                    <span className="mt-0.5 flex items-center gap-0.5">
-                      {hasPending && (
-                        <span
-                          className={`h-1 w-1 rounded-full ${
-                            isSelected ? "bg-white/90" : "bg-sky-500"
-                          }`}
-                        />
-                      )}
-                      {allDone && (
-                        <span
-                          className={`h-1 w-1 rounded-full ${
-                            isSelected ? "bg-white/90" : "bg-emerald-500"
-                          }`}
-                        />
-                      )}
-                      {hasNote && (
-                        <span
-                          className={`h-1 w-1 rounded-full ${
-                            isSelected ? "bg-amber-200" : "bg-amber-400"
-                          }`}
-                        />
-                      )}
-                    </span>
-                  )}
+                  <ChevronLeft className="h-3.5 w-3.5" />
                 </button>
-              );
-            })}
-          </div>
+                <span className="text-xs font-semibold text-slate-700 tabular-nums dark:text-slate-200">
+                  {calendarMonth.year}年
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeCalendarMonth(calendarMonth.year + 1, calendarMonth.month)
+                  }
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {MONTH_LABELS.map((label, mIdx) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => {
+                      onChangeCalendarMonth(calendarMonth.year, mIdx);
+                      setShowMonthPicker(false);
+                    }}
+                    className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                      calendarMonth.month === mIdx
+                        ? "bg-sky-500 text-white"
+                        : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="mb-1 grid grid-cols-7 text-center text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                {WEEKDAY_HEADERS.map((w) => (
+                  <div key={w} className="py-0.5">
+                    {w}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-y-0.5 text-center">
+                {cells.map((cell) => {
+                  const isSelected = cell.date === selectedDate;
+                  const isToday = cell.date === today;
+                  const meta = dayMeta.get(cell.date);
+                  const hasPending = meta && meta.total > meta.done;
+                  const allDone = meta && meta.total > 0 && meta.total === meta.done;
+                  const hasNote = meta && (meta.hasSummary || meta.hasDocs);
+
+                  return (
+                    <button
+                      key={cell.date}
+                      type="button"
+                      onClick={() => {
+                        onSelectDate(cell.date);
+                        if (!cell.inCurrentMonth) {
+                          const d = parseISODate(cell.date);
+                          onChangeCalendarMonth(d.getFullYear(), d.getMonth());
+                        }
+                        if (activeView !== "today") {
+                          onSelectView("today");
+                        }
+                      }}
+                      className={`relative flex h-7 flex-col items-center justify-center rounded-lg text-[11px] tabular-nums transition ${
+                        isSelected
+                          ? "bg-sky-500 font-semibold text-white shadow-xs"
+                          : isToday
+                            ? "bg-sky-50 font-semibold text-sky-600 dark:bg-sky-500/15 dark:text-sky-300"
+                            : cell.inCurrentMonth
+                              ? "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                              : "text-slate-300 hover:bg-slate-100/60 dark:text-slate-600 dark:hover:bg-slate-800/40"
+                      }`}
+                    >
+                      <span className="leading-none">{cell.day}</span>
+                      {(hasPending || allDone || hasNote) && (
+                        <span className="mt-0.5 flex items-center gap-0.5">
+                          {hasPending && (
+                            <span
+                              className={`h-1 w-1 rounded-full ${
+                                isSelected ? "bg-white/90" : "bg-sky-500"
+                              }`}
+                            />
+                          )}
+                          {allDone && (
+                            <span
+                              className={`h-1 w-1 rounded-full ${
+                                isSelected ? "bg-white/90" : "bg-emerald-500"
+                              }`}
+                            />
+                          )}
+                          {hasNote && (
+                            <span
+                              className={`h-1 w-1 rounded-full ${
+                                isSelected ? "bg-amber-200" : "bg-amber-400"
+                              }`}
+                            />
+                          )}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
 
           <div className="mt-2.5 flex items-center justify-center gap-3 border-t border-slate-100 pt-2 text-[10px] text-slate-400 dark:border-slate-800 dark:text-slate-500">
             <span className="flex items-center gap-1">
