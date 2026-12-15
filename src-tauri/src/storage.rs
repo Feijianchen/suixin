@@ -170,7 +170,7 @@ pub fn sanitize_settings(mut s: AppSettings) -> AppSettings {
     s.sidebar_width = s.sidebar_width.clamp(190.0, 380.0);
     s.summary_width = s.summary_width.clamp(260.0, 760.0);
     s.attachments_height = s.attachments_height.clamp(110.0, 420.0);
-    s.memo_panel_height = s.memo_panel_height.clamp(110.0, 440.0);
+    s.memo_panel_width = s.memo_panel_width.clamp(200.0, 520.0);
     if !s.task_panel_open && !s.summary_panel_open {
         s.task_panel_open = true;
     }

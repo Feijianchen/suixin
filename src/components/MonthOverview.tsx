@@ -466,7 +466,7 @@ export const MonthOverview: React.FC<MonthOverviewProps> = ({
                                 />
                                 <button
                                   onClick={() => onToggleTask(task)}
-                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border ${
                                     task.completed
                                       ? "border-emerald-500 bg-emerald-500 text-white"
                                       : "border-slate-300 dark:border-slate-600"

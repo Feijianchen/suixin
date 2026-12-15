@@ -122,8 +122,8 @@ pub struct AppSettings {
     pub attachments_height: f64,
     #[serde(default = "default_true")]
     pub memo_panel_open: bool,
-    #[serde(default = "default_memo_panel_height")]
-    pub memo_panel_height: f64,
+    #[serde(default = "default_memo_panel_width")]
+    pub memo_panel_width: f64,
 }
 
 fn default_theme() -> String {
@@ -153,8 +153,8 @@ fn default_summary_width() -> f64 {
 fn default_attachments_height() -> f64 {
     220.0
 }
-fn default_memo_panel_height() -> f64 {
-    210.0
+fn default_memo_panel_width() -> f64 {
+    256.0
 }
 
 impl Default for AppSettings {
@@ -176,7 +176,7 @@ impl Default for AppSettings {
             attachments_open: true,
             attachments_height: default_attachments_height(),
             memo_panel_open: true,
-            memo_panel_height: default_memo_panel_height(),
+            memo_panel_width: default_memo_panel_width(),
         }
     }
 }

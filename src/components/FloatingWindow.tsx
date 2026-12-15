@@ -4,7 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Maximize2,
+  ExternalLink,
   Pin,
   PinOff,
   Plus,
@@ -162,7 +162,7 @@ export const FloatingWindow: React.FC = () => {
             title="打开主窗口"
             className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
-            <Maximize2 className="h-3.5 w-3.5" />
+            <ExternalLink className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={handleHide}
@@ -212,11 +212,7 @@ export const FloatingWindow: React.FC = () => {
             type="text"
             value={quickInput}
             onChange={(e) => setQuickInput(e.target.value)}
-            placeholder={
-              tab === "memo"
-                ? "快速添加一条随心记..."
-                : "快速添加（支持 14:00-16:00 事件）"
-            }
+            placeholder={tab === "memo" ? "添加随心记" : "添加计划"}
             className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 outline-none placeholder:text-slate-400 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
         </div>
@@ -240,7 +236,7 @@ export const FloatingWindow: React.FC = () => {
                   }
                   className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-amber-50/70 dark:hover:bg-slate-800/60"
                 >
-                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-300 dark:border-slate-600" />
+                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-slate-300 dark:border-slate-600" />
                   <span className="min-w-0 flex-1 text-xs leading-snug break-words text-slate-800 dark:text-slate-100">
                     {memo.pinned && (
                       <Star className="mr-1 inline h-3 w-3 -translate-y-[1px] fill-amber-400 text-amber-500" />
@@ -280,7 +276,7 @@ export const FloatingWindow: React.FC = () => {
                       onClick={() =>
                         api.updateTask({ id: task.id, completed: !task.completed })
                       }
-                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border ${
                         task.completed
                           ? "border-emerald-500 bg-emerald-500 text-white"
                           : "border-slate-300 dark:border-slate-600"
@@ -355,7 +351,7 @@ export const FloatingWindow: React.FC = () => {
                           className="flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left hover:bg-slate-200/50 dark:hover:bg-slate-800/70"
                         >
                           <span
-                            className={`flex h-3 w-3 shrink-0 items-center justify-center rounded-full border ${
+                            className={`flex h-3 w-3 shrink-0 items-center justify-center rounded-[3px] border ${
                               sub.completed
                                 ? "border-emerald-500 bg-emerald-500 text-white"
                                 : "border-slate-300 dark:border-slate-600"

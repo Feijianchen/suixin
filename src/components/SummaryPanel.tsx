@@ -13,8 +13,6 @@ import {
   FileText,
   FolderOpen,
   ListChecks,
-  Maximize2,
-  Minimize2,
   PanelRightClose,
   PenLine,
   Trash2,
@@ -31,10 +29,8 @@ import { ResizeHandle } from "./ResizeHandle";
 interface SummaryPanelProps {
   selectedDate: string;
   width: number;
-  expandedFull: boolean;
   attachmentsOpen: boolean;
   attachmentsHeight: number;
-  onToggleExpandFull: () => void;
   onCollapseSelf: () => void;
   onToggleAttachmentsOpen: () => void;
   onResizeAttachmentsHeight: (delta: number) => void;
@@ -106,10 +102,8 @@ function getDocBadge(ext: string): {
 export const SummaryPanel: React.FC<SummaryPanelProps> = ({
   selectedDate,
   width,
-  expandedFull,
   attachmentsOpen,
   attachmentsHeight,
-  onToggleExpandFull,
   onCollapseSelf,
   onToggleAttachmentsOpen,
   onResizeAttachmentsHeight,
@@ -231,10 +225,8 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
 
   return (
     <aside
-      style={expandedFull ? undefined : { width: `${width}px` }}
-      className={`flex h-full min-w-0 flex-col bg-[#FAFBFC] dark:bg-[#11161F] ${
-        expandedFull ? "flex-1" : "shrink-0"
-      }`}
+      style={{ width: `${width}px` }}
+      className="flex h-full min-w-0 shrink-0 flex-col bg-[#FAFBFC] dark:bg-[#11161F]"
     >
       {/* Summary Header */}
       <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 px-4 py-3.5 dark:border-slate-800/80">
@@ -242,11 +234,6 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
           <h2 className="shrink-0 text-sm font-semibold text-slate-800 dark:text-slate-100">
             每日总结
           </h2>
-          {expandedFull && (
-            <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-600 tabular-nums dark:bg-sky-500/15 dark:text-sky-300">
-              {selectedDate}
-            </span>
-          )}
           {saveState === "saving" && (
             <span className="truncate text-[11px] text-slate-400">保存中...</span>
           )}
@@ -258,7 +245,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
           )}
           {saveState === "idle" && summary?.updatedAt && (
             <span className="truncate text-[11px] text-slate-400 tabular-nums">
-              {formatTimeShort(summary.updatedAt)} 更新
+              {formatTimeShort(summary.updatedAt)}
             </span>
           )}
         </div>
@@ -268,7 +255,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
             <button
               type="button"
               onClick={insertCompletedTasks}
-              title="将今日已完成的计划一键插入总结"
+              title="引入今日已完成任务"
               className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-sky-600 transition hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/15"
             >
               <ListChecks className="h-3.5 w-3.5" />
@@ -305,27 +292,12 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
 
           <button
             type="button"
-            onClick={onToggleExpandFull}
-            title={expandedFull ? "恢复显示日计划面板" : "收起日计划（宽屏写总结）"}
+            onClick={onCollapseSelf}
+            title="收起每日总结"
             className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
-            {expandedFull ? (
-              <Minimize2 className="h-3.5 w-3.5" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
-            )}
+            <PanelRightClose className="h-4 w-4" />
           </button>
-
-          {!expandedFull && (
-            <button
-              type="button"
-              onClick={onCollapseSelf}
-              title="收起每日总结面板"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            >
-              <PanelRightClose className="h-4 w-4" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -336,8 +308,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
             value={draft}
             onChange={(e) => handleChange(e.target.value)}
             onBlur={handleManualSave}
-            placeholder="记录今天的工作进展、心得或复盘（支持 Markdown 语法，输入后自动保存）..."
-            className="h-full w-full flex-1 resize-none rounded-xl border border-slate-200/70 bg-white p-3.5 text-[13.5px] leading-relaxed text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-sky-400/80 focus:ring-2 focus:ring-sky-500/10 dark:border-slate-800 dark:bg-[#151B26] dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="h-full w-full flex-1 resize-none rounded-xl border border-slate-200/70 bg-white p-3.5 text-[13.5px] leading-relaxed text-slate-800 outline-none transition focus:border-sky-400/80 focus:ring-2 focus:ring-sky-500/10 dark:border-slate-800 dark:bg-[#151B26] dark:text-slate-100"
           />
         ) : (
           <div className="h-full flex-1 overflow-y-auto rounded-xl border border-slate-200/70 bg-white p-4 text-slate-800 dark:border-slate-800 dark:bg-[#151B26] dark:text-slate-100">
@@ -347,7 +318,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
               </div>
             ) : (
               <p className="text-xs text-slate-400 dark:text-slate-500">
-                暂无总结内容，切换回「写」开始记录吧。
+                暂无内容
               </p>
             )}
           </div>

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { api, isTauriRuntime } from "./services/api";
 import type {
   AppSettings,
@@ -84,17 +84,17 @@ const MainApp: React.FC = () => {
 
   // Live draggable panel dimensions (synced to settings on drag end)
   const [sidebarWidth, setSidebarWidth] = useState(248);
-  const [summaryWidth, setSummaryWidth] = useState(400);
+  const [memoPanelWidth, setMemoPanelWidth] = useState(256);
+  const [summaryWidth, setSummaryWidth] = useState(360);
   const [attachmentsHeight, setAttachmentsHeight] = useState(220);
-  const [memoPanelHeight, setMemoPanelHeight] = useState(210);
   const sidebarWidthRef = useRef(sidebarWidth);
+  const memoPanelWidthRef = useRef(memoPanelWidth);
   const summaryWidthRef = useRef(summaryWidth);
   const attachmentsHeightRef = useRef(attachmentsHeight);
-  const memoPanelHeightRef = useRef(memoPanelHeight);
   sidebarWidthRef.current = sidebarWidth;
+  memoPanelWidthRef.current = memoPanelWidth;
   summaryWidthRef.current = summaryWidth;
   attachmentsHeightRef.current = attachmentsHeight;
-  memoPanelHeightRef.current = memoPanelHeight;
 
   // Persistent Pomodoro / Countdown state
   const [timerMode, setTimerMode] = useState<TimerMode>("pomodoro");
@@ -121,9 +121,9 @@ const MainApp: React.FC = () => {
       setDataDir(snap.dataDir);
       setDataRevision((v) => v + 1);
       setSidebarWidth(snap.data.settings.sidebarWidth ?? 248);
-      setSummaryWidth(snap.data.settings.summaryWidth ?? 400);
+      setMemoPanelWidth(snap.data.settings.memoPanelWidth ?? 256);
+      setSummaryWidth(snap.data.settings.summaryWidth ?? 360);
       setAttachmentsHeight(snap.data.settings.attachmentsHeight ?? 220);
-      setMemoPanelHeight(snap.data.settings.memoPanelHeight ?? 210);
     } catch (err) {
       showToast(`加载数据失败: ${String(err)}`);
     }
@@ -352,11 +352,11 @@ const MainApp: React.FC = () => {
   };
 
   const sidebarOpen = store.settings.sidebarOpen ?? true;
-  const taskPanelOpen = store.settings.taskPanelOpen ?? true;
   const summaryPanelOpen = store.settings.summaryPanelOpen ?? true;
   const attachmentsOpen = store.settings.attachmentsOpen ?? true;
   const memoPanelOpen = store.settings.memoPanelOpen ?? true;
   const memos = store.memos ?? [];
+  const activeMemoCount = memos.filter((m) => !m.completed).length;
 
   const handleUpdateMemo = async (
     id: string,
@@ -448,112 +448,105 @@ const MainApp: React.FC = () => {
       <main className="flex min-w-0 flex-1 overflow-hidden">
         {activeView === "today" && (
           <>
-            {/* Pane 2: Center Column (Day Plan + Independent Persistent Quick Memo Dock) */}
-            {taskPanelOpen ? (
-              <div className="flex h-full min-w-[280px] flex-1 flex-col overflow-hidden">
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                  <TaskPanel
-                    selectedDate={selectedDate}
-                    onSelectDate={(d) => {
-                      setSelectedDate(d);
-                      const parsed = parseISODate(d);
-                      setCalendarMonth({
-                        year: parsed.getFullYear(),
-                        month: parsed.getMonth(),
-                      });
-                    }}
-                    tasks={store.tasks}
-                    summaries={store.summaries}
-                    attachments={store.attachments}
-                    summaryPanelOpen={summaryPanelOpen}
-                    onToggleSummaryPanel={() =>
-                      void updateSettings({
-                        ...store.settings,
-                        summaryPanelOpen: !summaryPanelOpen,
-                        taskPanelOpen: true,
-                      })
-                    }
-                    onCreateTask={async (input: CreateTaskInput) => {
-                      await api.createTask(input);
-                    }}
-                    onUpdateTask={async (input: UpdateTaskInput) => {
-                      await api.updateTask(input);
-                    }}
-                    onDeleteTask={async (id: string) => {
-                      await api.deleteTask(id);
-                    }}
-                    onAddSubtask={async (taskId, title) => {
-                      await api.addSubtask(taskId, title);
-                    }}
-                    onUpdateSubtask={async (taskId, subtaskId, patch) => {
-                      await api.updateSubtask(taskId, subtaskId, patch);
-                    }}
-                    onDeleteSubtask={async (taskId, subtaskId) => {
-                      await api.deleteSubtask(taskId, subtaskId);
-                    }}
-                    onReorderTasks={async (date, orderedIds) => {
-                      await api.reorderTasks(date, orderedIds);
-                    }}
-                    onPostponeUnfinished={async (fromDate, toDate) => {
-                      const count = await api.postponeUnfinishedTasks(
-                        fromDate,
-                        toDate
-                      );
-                      if (count > 0) {
-                        showToast(`已将 ${count} 项未完成计划顺延至 ${toDate}`);
-                      }
-                    }}
-                    onFocusTaskInPomodoro={(task: TaskItem) => {
-                      setLinkedTaskId(task.id);
-                      setTimerMode("pomodoro");
-                      if (!timerRunning) {
-                        const dur = pomoMinutesSetting * 60;
-                        setTotalSeconds(dur);
-                        setRemainingSeconds(dur);
-                      }
-                      setActiveView("pomodoro");
-                    }}
-                  />
-                </div>
+            {/* Center Column: Day Plan */}
+            <TaskPanel
+              selectedDate={selectedDate}
+              onSelectDate={(d) => {
+                setSelectedDate(d);
+                const parsed = parseISODate(d);
+                setCalendarMonth({
+                  year: parsed.getFullYear(),
+                  month: parsed.getMonth(),
+                });
+              }}
+              tasks={store.tasks}
+              summaries={store.summaries}
+              attachments={store.attachments}
+              summaryPanelOpen={summaryPanelOpen}
+              onToggleSummaryPanel={() =>
+                void updateSettings({
+                  ...store.settings,
+                  summaryPanelOpen: !summaryPanelOpen,
+                })
+              }
+              onCreateTask={async (input: CreateTaskInput) => {
+                await api.createTask(input);
+              }}
+              onUpdateTask={async (input: UpdateTaskInput) => {
+                await api.updateTask(input);
+              }}
+              onDeleteTask={async (id: string) => {
+                await api.deleteTask(id);
+              }}
+              onAddSubtask={async (taskId, title) => {
+                await api.addSubtask(taskId, title);
+              }}
+              onUpdateSubtask={async (taskId, subtaskId, patch) => {
+                await api.updateSubtask(taskId, subtaskId, patch);
+              }}
+              onDeleteSubtask={async (taskId, subtaskId) => {
+                await api.deleteSubtask(taskId, subtaskId);
+              }}
+              onReorderTasks={async (date, orderedIds) => {
+                await api.reorderTasks(date, orderedIds);
+              }}
+              onPostponeUnfinished={async (fromDate, toDate) => {
+                const count = await api.postponeUnfinishedTasks(
+                  fromDate,
+                  toDate
+                );
+                if (count > 0) {
+                  showToast(`已将 ${count} 项未完成计划顺延至 ${toDate}`);
+                }
+              }}
+              onFocusTaskInPomodoro={(task: TaskItem) => {
+                setLinkedTaskId(task.id);
+                setTimerMode("pomodoro");
+                if (!timerRunning) {
+                  const dur = pomoMinutesSetting * 60;
+                  setTotalSeconds(dur);
+                  setRemainingSeconds(dur);
+                }
+                setActiveView("pomodoro");
+              }}
+            />
 
-                {memoPanelOpen && (
-                  <ResizeHandle
-                    direction="vertical"
-                    onDelta={(delta) =>
-                      setMemoPanelHeight((h) =>
-                        Math.max(110, Math.min(440, h - delta))
-                      )
-                    }
-                    onDragEnd={() =>
-                      void updateSettings({
-                        ...store.settings,
-                        memoPanelHeight: memoPanelHeightRef.current,
-                      })
-                    }
-                    onReset={() => {
-                      setMemoPanelHeight(210);
-                      void updateSettings({
-                        ...store.settings,
-                        memoPanelHeight: 210,
-                      });
-                    }}
-                    title="上下拖动调整随心记板块高度（双击恢复默认）"
-                  />
-                )}
-
-                <MemoPanel
-                  variant="dock"
-                  memos={memos}
-                  selectedDate={selectedDate}
-                  open={memoPanelOpen}
-                  height={memoPanelHeight}
-                  onToggleOpen={() =>
+            {/* Resizable Divider + Right Independent Column: Quick Memo (随心记) */}
+            {memoPanelOpen ? (
+              <>
+                <ResizeHandle
+                  direction="horizontal"
+                  onDelta={(delta) =>
+                    setMemoPanelWidth((w) =>
+                      Math.max(200, Math.min(520, w - delta))
+                    )
+                  }
+                  onDragEnd={() =>
                     void updateSettings({
                       ...store.settings,
-                      memoPanelOpen: !memoPanelOpen,
+                      memoPanelWidth: memoPanelWidthRef.current,
                     })
                   }
-                  onExpandToPage={() => setActiveView("memo")}
+                  onReset={() => {
+                    setMemoPanelWidth(256);
+                    void updateSettings({
+                      ...store.settings,
+                      memoPanelWidth: 256,
+                    });
+                  }}
+                  title="左右拖动调整随心记宽度（双击恢复默认）"
+                />
+                <MemoPanel
+                  variant="column"
+                  memos={memos}
+                  selectedDate={selectedDate}
+                  width={memoPanelWidth}
+                  onCollapseSelf={() =>
+                    void updateSettings({
+                      ...store.settings,
+                      memoPanelOpen: false,
+                    })
+                  }
                   onCreateMemo={async (content, pinned) => {
                     await api.createMemo(content, pinned);
                   }}
@@ -563,126 +556,126 @@ const MainApp: React.FC = () => {
                   }}
                   onPromoteToDayTask={handlePromoteMemoToTask}
                 />
-              </div>
+              </>
             ) : (
-              /* Collapsed edge tab for Center Task Panel */
               <button
                 type="button"
                 onClick={() =>
-                  void updateSettings({ ...store.settings, taskPanelOpen: true })
+                  void updateSettings({
+                    ...store.settings,
+                    memoPanelOpen: true,
+                  })
                 }
-                title="展开日计划面板"
-                className="flex h-full w-9 shrink-0 flex-col items-center justify-center gap-2 border-r border-slate-200/80 bg-slate-50/80 text-slate-400 transition hover:bg-sky-50/70 hover:text-sky-600 dark:border-slate-800/80 dark:bg-[#10151E] dark:hover:bg-sky-500/10 dark:hover:text-sky-300"
+                title="展开随心记"
+                className="flex h-full w-9 shrink-0 flex-col items-center justify-center gap-2 border-l border-slate-200/80 bg-[#FCFBF8] text-slate-400 transition hover:bg-amber-50/70 hover:text-amber-600 dark:border-slate-800/80 dark:bg-[#121721] dark:hover:bg-amber-500/10 dark:hover:text-amber-300"
               >
-                <ChevronRight className="h-4 w-4" />
+                <ChevronLeft className="h-4 w-4" />
                 <span className="text-[11px] font-medium tracking-widest [writing-mode:vertical-rl]">
-                  展开日计划
+                  随心记
                 </span>
+                {activeMemoCount > 0 && (
+                  <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 tabular-nums dark:text-amber-300">
+                    {activeMemoCount}
+                  </span>
+                )}
               </button>
             )}
 
-            {/* Resizable Divider between Pane 2 and Pane 3 */}
-            {taskPanelOpen && summaryPanelOpen && (
-              <ResizeHandle
-                direction="horizontal"
-                onDelta={(delta) =>
-                  setSummaryWidth((w) => Math.max(260, Math.min(760, w - delta)))
-                }
-                onDragEnd={() =>
-                  void updateSettings({
-                    ...store.settings,
-                    summaryWidth: summaryWidthRef.current,
-                  })
-                }
-                onReset={() => {
-                  setSummaryWidth(400);
-                  void updateSettings({ ...store.settings, summaryWidth: 400 });
-                }}
-                title="左右拖动调整计划栏与总结栏宽度（双击恢复默认）"
-              />
-            )}
-
-            {/* Pane 3: Right Daily Summary & Document Panel (collapsible + draggable) */}
+            {/* Resizable Divider + Rightmost Column: Daily Summary & Docs */}
             {summaryPanelOpen ? (
-              <SummaryPanel
-                selectedDate={selectedDate}
-                width={summaryWidth}
-                expandedFull={!taskPanelOpen}
-                attachmentsOpen={attachmentsOpen}
-                attachmentsHeight={attachmentsHeight}
-                onToggleExpandFull={() =>
-                  void updateSettings({
-                    ...store.settings,
-                    taskPanelOpen: !taskPanelOpen,
-                    summaryPanelOpen: true,
-                  })
-                }
-                onCollapseSelf={() =>
-                  void updateSettings({
-                    ...store.settings,
-                    summaryPanelOpen: false,
-                    taskPanelOpen: true,
-                  })
-                }
-                onToggleAttachmentsOpen={() =>
-                  void updateSettings({
-                    ...store.settings,
-                    attachmentsOpen: !attachmentsOpen,
-                  })
-                }
-                onResizeAttachmentsHeight={(delta) =>
-                  setAttachmentsHeight((h) =>
-                    Math.max(110, Math.min(420, h + delta))
-                  )
-                }
-                onCommitAttachmentsHeight={() =>
-                  void updateSettings({
-                    ...store.settings,
-                    attachmentsHeight: attachmentsHeightRef.current,
-                  })
-                }
-                onResetAttachmentsHeight={() => {
-                  setAttachmentsHeight(220);
-                  void updateSettings({
-                    ...store.settings,
-                    attachmentsHeight: 220,
-                  });
-                }}
-                summary={store.summaries[selectedDate]}
-                dayTasks={dayTasks}
-                attachments={dayAttachments}
-                isDraggingFileOver={isDraggingFileOver}
-                onSaveSummary={async (date, content) => {
-                  await api.saveDailySummary(date, content);
-                }}
-                onPickAndUploadDocs={async (date) => {
-                  const added = await api.pickAndAddAttachments(date);
-                  if (added.length > 0) {
-                    showToast(`已提交并归档 ${added.length} 份文档`);
+              <>
+                <ResizeHandle
+                  direction="horizontal"
+                  onDelta={(delta) =>
+                    setSummaryWidth((w) =>
+                      Math.max(260, Math.min(760, w - delta))
+                    )
                   }
-                }}
-                onPreviewAttachment={(att) => setPreviewAttachment(att)}
-                onOpenAttachmentExternal={async (id) => {
-                  try {
-                    await api.openAttachmentExternal(id);
-                  } catch (err) {
-                    showToast(`打开失败: ${String(err)}`);
+                  onDragEnd={() =>
+                    void updateSettings({
+                      ...store.settings,
+                      summaryWidth: summaryWidthRef.current,
+                    })
                   }
-                }}
-                onRevealAttachment={async (id) => {
-                  try {
-                    await api.revealAttachmentInFolder(id);
-                  } catch (err) {
-                    showToast(`定位文件失败: ${String(err)}`);
+                  onReset={() => {
+                    setSummaryWidth(360);
+                    void updateSettings({
+                      ...store.settings,
+                      summaryWidth: 360,
+                    });
+                  }}
+                  title="左右拖动调整总结栏宽度（双击恢复默认）"
+                />
+                <SummaryPanel
+                  selectedDate={selectedDate}
+                  width={summaryWidth}
+                  attachmentsOpen={attachmentsOpen}
+                  attachmentsHeight={attachmentsHeight}
+                  onCollapseSelf={() =>
+                    void updateSettings({
+                      ...store.settings,
+                      summaryPanelOpen: false,
+                    })
                   }
-                }}
-                onDeleteAttachment={async (id) => {
-                  await api.deleteAttachment(id);
-                  showToast("已移除归档文档");
-                }}
-              />
+                  onToggleAttachmentsOpen={() =>
+                    void updateSettings({
+                      ...store.settings,
+                      attachmentsOpen: !attachmentsOpen,
+                    })
+                  }
+                  onResizeAttachmentsHeight={(delta) =>
+                    setAttachmentsHeight((h) =>
+                      Math.max(110, Math.min(420, h + delta))
+                    )
+                  }
+                  onCommitAttachmentsHeight={() =>
+                    void updateSettings({
+                      ...store.settings,
+                      attachmentsHeight: attachmentsHeightRef.current,
+                    })
+                  }
+                  onResetAttachmentsHeight={() => {
+                    setAttachmentsHeight(220);
+                    void updateSettings({
+                      ...store.settings,
+                      attachmentsHeight: 220,
+                    });
+                  }}
+                  summary={store.summaries[selectedDate]}
+                  dayTasks={dayTasks}
+                  attachments={dayAttachments}
+                  isDraggingFileOver={isDraggingFileOver}
+                  onSaveSummary={async (date, content) => {
+                    await api.saveDailySummary(date, content);
+                  }}
+                  onPickAndUploadDocs={async (date) => {
+                    const added = await api.pickAndAddAttachments(date);
+                    if (added.length > 0) {
+                      showToast(`已提交并归档 ${added.length} 份文档`);
+                    }
+                  }}
+                  onPreviewAttachment={(att) => setPreviewAttachment(att)}
+                  onOpenAttachmentExternal={async (id) => {
+                    try {
+                      await api.openAttachmentExternal(id);
+                    } catch (err) {
+                      showToast(`打开失败: ${String(err)}`);
+                    }
+                  }}
+                  onRevealAttachment={async (id) => {
+                    try {
+                      await api.revealAttachmentInFolder(id);
+                    } catch (err) {
+                      showToast(`定位文件失败: ${String(err)}`);
+                    }
+                  }}
+                  onDeleteAttachment={async (id) => {
+                    await api.deleteAttachment(id);
+                    showToast("已移除归档文档");
+                  }}
+                />
+              </>
             ) : (
-              /* Collapsed edge tab for Right Summary Panel */
               <button
                 type="button"
                 onClick={() =>
@@ -691,7 +684,7 @@ const MainApp: React.FC = () => {
                     summaryPanelOpen: true,
                   })
                 }
-                title="展开每日总结与文档面板"
+                title="展开每日总结"
                 className="flex h-full w-9 shrink-0 flex-col items-center justify-center gap-2 border-l border-slate-200/80 bg-[#FAFBFC] text-slate-400 transition hover:bg-sky-50/70 hover:text-sky-600 dark:border-slate-800/80 dark:bg-[#11161F] dark:hover:bg-sky-500/10 dark:hover:text-sky-300"
               >
                 <ChevronLeft className="h-4 w-4" />

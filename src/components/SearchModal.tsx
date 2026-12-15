@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  CheckCircle2,
-  Circle,
+  CheckSquare,
   FileText,
   Paperclip,
   Search,
   Sparkles,
+  Square,
   X,
 } from "lucide-react";
 import type { AttachmentItem, DailySummary, MemoItem, TaskItem } from "../types";
@@ -107,7 +107,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             onKeyDown={(e) => {
               if (e.key === "Escape") onClose();
             }}
-            placeholder="搜索历史工作计划、每日总结正文或已提交文档名..."
+            placeholder="搜索..."
             className="flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400 dark:text-slate-100"
           />
           <button
@@ -121,7 +121,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         <div className="max-h-[55vh] overflow-y-auto p-3">
           {!query.trim() ? (
             <p className="py-10 text-center text-xs text-slate-400">
-              输入关键词即可检索全部日期的待办事项、总结内容与归档文档
+              输入关键词搜索
             </p>
           ) : !hasAny ? (
             <p className="py-10 text-center text-xs text-slate-400">
@@ -145,9 +145,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800/70"
                       >
                         {t.completed ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                          <CheckSquare className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
                         ) : (
-                          <Circle className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                          <Square className="h-3.5 w-3.5 shrink-0 text-slate-300" />
                         )}
                         <span className="shrink-0 text-[11px] text-slate-400 tabular-nums">
                           {t.date}

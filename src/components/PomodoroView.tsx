@@ -244,7 +244,7 @@ export const PomodoroView: React.FC<PomodoroViewProps> = ({
 
           {todaySessions.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-400 dark:border-slate-800 dark:text-slate-500">
-              今天还没有完成的专注记录，点击「开始专注」试试吧
+              暂无专注记录
             </p>
           ) : (
             <div className="space-y-1.5">

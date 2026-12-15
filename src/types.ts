@@ -76,7 +76,7 @@ export interface AppSettings {
   attachmentsOpen: boolean;
   attachmentsHeight: number;
   memoPanelOpen: boolean;
-  memoPanelHeight: number;
+  memoPanelWidth: number;
 }
 
 export interface StoreData {

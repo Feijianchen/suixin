@@ -76,7 +76,7 @@ function defaultSettings(): AppSettings {
     attachmentsOpen: true,
     attachmentsHeight: 220,
     memoPanelOpen: true,
-    memoPanelHeight: 210,
+    memoPanelWidth: 256,
   };
 }
 

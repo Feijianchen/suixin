@@ -10,7 +10,6 @@ import {
   Clock,
   CornerDownRight,
   GripVertical,
-  ListPlus,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -439,7 +438,7 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
               type="text"
               value={titleInput}
               onChange={(e) => setTitleInput(e.target.value)}
-              placeholder="输入事件后回车添加（可选：点击时钟或输入 14:00-16:00 评审需求）"
+              placeholder="添加计划"
               className="min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
 
@@ -556,7 +555,7 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
                 type="text"
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}
-                placeholder="补充简短备注（可选）..."
+                placeholder="备注"
                 className="mt-2 w-full rounded-md border border-slate-200/70 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none placeholder:text-slate-400 focus:border-sky-400 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-200"
               />
             </div>
@@ -568,14 +567,11 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
       <div className="flex-1 overflow-y-auto px-5 py-3">
         {totalCount === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-slate-400 dark:text-slate-500">
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800/80 dark:text-slate-500">
-              <CalendarClock className="h-6 w-6" />
+            <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800/80 dark:text-slate-500">
+              <CalendarClock className="h-5 w-5" />
             </div>
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-              这一天还没有安排计划
-            </p>
-            <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
-              在上方输入任务直接回车，创建后还可为每项任务拆分添加子任务
+            <p className="text-xs text-slate-400 dark:text-slate-500">
+              暂无计划
             </p>
           </div>
         ) : (
@@ -766,7 +762,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
         <button
           type="button"
           onClick={onToggle}
-          className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition ${
+          className={`mt-0.5 flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-[4px] border transition ${
             task.completed
               ? "border-emerald-500 bg-emerald-500 text-white"
               : "border-slate-300 bg-white hover:border-sky-500 dark:border-slate-600 dark:bg-slate-900 dark:hover:border-sky-400"
@@ -858,7 +854,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
             title="添加子任务"
             className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/15 dark:hover:text-sky-300"
           >
-            <ListPlus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" />
           </button>
           {!task.completed && (
             <button
@@ -889,9 +885,9 @@ const TaskRow: React.FC<TaskRowProps> = ({
         </div>
       </div>
 
-      {/* Subtasks Area (expanded when subtasks exist or user clicked + Subtask) */}
+      {/* Subtasks Area (no separate bottom "+ 添加子任务" bar) */}
       {(subExpanded || showAddInput) && (subtasks.length > 0 || showAddInput) && (
-        <div className="border-t border-slate-100/90 px-3 pt-2 pb-2.5 pl-9 dark:border-slate-800/70">
+        <div className="border-t border-slate-100/90 px-3 pt-2 pb-2 pl-9 dark:border-slate-800/70">
           {subtasks.length > 0 && (
             <div className="space-y-1">
               {subtasks.map((sub) => (
@@ -910,7 +906,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
             </div>
           )}
 
-          {showAddInput ? (
+          {showAddInput && (
             <form
               onSubmit={handleAddSub}
               className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-sky-200/80 bg-white px-2 py-1 focus-within:border-sky-400 dark:border-sky-500/30 dark:bg-slate-900/80"
@@ -921,13 +917,16 @@ const TaskRow: React.FC<TaskRowProps> = ({
                 type="text"
                 value={subDraft}
                 onChange={(e) => setSubDraft(e.target.value)}
+                onBlur={() => {
+                  if (!subDraft.trim()) setShowAddInput(false);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     setSubDraft("");
                     setShowAddInput(false);
                   }
                 }}
-                placeholder="输入子任务，回车创建（Esc 收起）"
+                placeholder="子任务"
                 className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400 dark:text-slate-200 dark:placeholder:text-slate-500"
               />
               <button
@@ -939,6 +938,7 @@ const TaskRow: React.FC<TaskRowProps> = ({
               </button>
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   setSubDraft("");
                   setShowAddInput(false);
@@ -948,15 +948,6 @@ const TaskRow: React.FC<TaskRowProps> = ({
                 <X className="h-3 w-3" />
               </button>
             </form>
-          ) : (
-            <button
-              type="button"
-              onClick={openSubtaskComposer}
-              className="mt-1.5 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-slate-400 transition hover:bg-slate-100 hover:text-sky-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-sky-400"
-            >
-              <Plus className="h-3 w-3" />
-              <span>添加子任务</span>
-            </button>
           )}
         </div>
       )}
@@ -995,7 +986,7 @@ const SubTaskRow: React.FC<SubTaskRowProps> = ({
       <button
         type="button"
         onClick={onToggle}
-        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition ${
+        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3.5px] border transition ${
           sub.completed
             ? "border-emerald-500 bg-emerald-500 text-white"
             : "border-slate-300 bg-white hover:border-sky-500 dark:border-slate-600 dark:bg-slate-900"
@@ -1204,7 +1195,7 @@ const TaskEditModal: React.FC<TaskEditModalProps> = ({
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="补充细节、会议链接或要点..."
+              placeholder="备注"
               className="w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none focus:border-sky-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             />
           </div>

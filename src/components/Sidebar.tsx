@@ -294,9 +294,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="truncate text-[15px] font-semibold tracking-tight text-slate-800 dark:text-slate-100">
               随心
             </div>
-            <div className="truncate text-[11px] leading-none text-slate-400 dark:text-slate-500">
-              工作计划 · 每日总结
-            </div>
           </div>
         </div>
 
@@ -325,7 +322,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           className="flex w-full items-center gap-2 rounded-lg border border-slate-200/80 bg-white/80 px-2.5 py-1.5 text-xs text-slate-400 transition hover:border-slate-300 hover:text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-500 dark:hover:border-slate-700 dark:hover:text-slate-300"
         >
           <Search className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">搜索计划、总结或文档</span>
+          <span className="truncate">搜索</span>
           <kbd className="ml-auto shrink-0 rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-400 dark:bg-slate-800 dark:text-slate-500">
             Ctrl K
           </kbd>
