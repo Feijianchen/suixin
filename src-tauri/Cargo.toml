@@ -1,6 +1,6 @@
 [package]
 name = "suixin"
-version = "0.1.0"
+version = "0.1.1"
 description = "随心 — 极简桌面工作计划、可选时间段与每日总结工具"
 authors = ["FeiX"]
 edition = "2021"

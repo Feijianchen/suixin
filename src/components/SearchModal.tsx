@@ -44,7 +44,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     const matchedTasks = tasks
       .filter(
         (t) =>
-          t.title.toLowerCase().includes(q) || t.note.toLowerCase().includes(q)
+          t.title.toLowerCase().includes(q) ||
+          t.note.toLowerCase().includes(q) ||
+          (t.subtasks ?? []).some((s) => s.title.toLowerCase().includes(q))
       )
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 12);

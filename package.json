@@ -1,11 +1,12 @@
 {
   "name": "suixin",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "随心 — 极简桌面工作计划、日程时间段与每日总结工具",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:web": "vite --host --port 1420",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",

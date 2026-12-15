@@ -6,15 +6,21 @@ import {
   Download,
   ListTodo,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   PictureInPicture2,
   Search,
   Sun,
   Timer,
 } from "lucide-react";
 import type { AttachmentItem, DailySummary, MainView, TaskItem } from "../types";
+import { isTauriRuntime } from "../services/api";
 import { getMonthDaysGrid, getTodayISO, parseISODate } from "../utils/date";
 
 interface SidebarProps {
+  collapsed: boolean;
+  width: number;
+  onToggleCollapse: () => void;
   activeView: MainView;
   onSelectView: (view: MainView) => void;
   selectedDate: string;
@@ -34,6 +40,9 @@ interface SidebarProps {
 const WEEKDAY_HEADERS = ["一", "二", "三", "四", "五", "六", "日"];
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  collapsed,
+  width,
+  onToggleCollapse,
   activeView,
   onSelectView,
   selectedDate,
@@ -109,47 +118,121 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onSelectView("today");
   };
 
-  const navItems: { id: MainView; label: string; icon: React.ReactNode; extra?: React.ReactNode }[] =
-    [
-      {
-        id: "today",
-        label: "日计划",
-        icon: <ListTodo className="h-4 w-4" />,
-      },
-      {
-        id: "month",
-        label: "月历总览",
-        icon: <CalendarDays className="h-4 w-4" />,
-      },
-      {
-        id: "pomodoro",
-        label: "番茄专注",
-        icon: <Timer className="h-4 w-4" />,
-        extra: pomodoroBadge ? (
-          <span
-            className={`ml-auto rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
-              pomodoroBadge.running
-                ? "bg-sky-500/15 text-sky-600 dark:text-sky-300"
-                : "bg-slate-200/70 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
-            }`}
+  const navItems: {
+    id: MainView;
+    label: string;
+    icon: React.ReactNode;
+    extra?: React.ReactNode;
+  }[] = [
+    {
+      id: "today",
+      label: "日计划",
+      icon: <ListTodo className="h-4 w-4" />,
+    },
+    {
+      id: "month",
+      label: "月历总览",
+      icon: <CalendarDays className="h-4 w-4" />,
+    },
+    {
+      id: "pomodoro",
+      label: "番茄专注",
+      icon: <Timer className="h-4 w-4" />,
+      extra: pomodoroBadge ? (
+        <span
+          className={`ml-auto rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
+            pomodoroBadge.running
+              ? "bg-sky-500/15 text-sky-600 dark:text-sky-300"
+              : "bg-slate-200/70 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
+          }`}
+        >
+          {pomodoroBadge.display}
+        </span>
+      ) : null,
+    },
+    {
+      id: "export",
+      label: "导出与设置",
+      icon: <Download className="h-4 w-4" />,
+    },
+  ];
+
+  // Collapsed slim icon rail
+  if (collapsed) {
+    return (
+      <aside className="flex h-full w-12 shrink-0 flex-col items-center border-r border-slate-200/80 bg-[#F7F8FA] py-3 select-none dark:border-slate-800/80 dark:bg-[#121720]">
+        <button
+          onClick={onToggleCollapse}
+          title="展开侧边栏"
+          className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-sky-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-sky-400"
+        >
+          <PanelLeftOpen className="h-4 w-4" />
+        </button>
+
+        <button
+          onClick={onOpenSearch}
+          title="全局搜索 (Ctrl+K)"
+          className="mb-2 flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+        >
+          <Search className="h-4 w-4" />
+        </button>
+
+        <nav className="flex flex-1 flex-col items-center gap-1.5 pt-1">
+          {navItems.map((item) => {
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => onSelectView(item.id)}
+                title={item.label}
+                className={`relative flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                  active
+                    ? "bg-white text-sky-600 shadow-xs ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-sky-400 dark:ring-slate-700"
+                    : "text-slate-500 hover:bg-slate-200/60 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-200"
+                }`}
+              >
+                {item.icon}
+                {item.id === "pomodoro" && pomodoroBadge?.running && (
+                  <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500" />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="flex flex-col items-center gap-1.5">
+          <button
+            onClick={onToggleFloating}
+            title="呼出/隐藏桌面迷你悬浮窗"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-sky-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-sky-400"
           >
-            {pomodoroBadge.display}
-          </span>
-        ) : null,
-      },
-      {
-        id: "export",
-        label: "导出与设置",
-        icon: <Download className="h-4 w-4" />,
-      },
-    ];
+            <PictureInPicture2 className="h-4 w-4" />
+          </button>
+          <button
+            onClick={onToggleTheme}
+            title={theme === "dark" ? "切换为浅色主题" : "切换为深色主题"}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          >
+            {theme === "dark" ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+      </aside>
+    );
+  }
 
   return (
-    <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-slate-200/80 bg-[#F7F8FA] select-none dark:border-slate-800/80 dark:bg-[#121720]">
+    <aside
+      style={{ width: `${width}px` }}
+      className="flex h-full shrink-0 flex-col bg-[#F7F8FA] select-none dark:bg-[#121720]"
+    >
       {/* Brand header */}
       <div className="flex items-center justify-between px-4 pt-4 pb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm shadow-sky-500/20">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm shadow-sky-500/20">
             <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
               <path
                 d="M12.2 3.5L20 11.2L12.2 13.8L4.8 11.2L12.2 3.5Z"
@@ -162,23 +245,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
               />
             </svg>
           </div>
-          <div>
-            <div className="text-[15px] font-semibold tracking-tight text-slate-800 dark:text-slate-100">
+          <div className="min-w-0">
+            <div className="truncate text-[15px] font-semibold tracking-tight text-slate-800 dark:text-slate-100">
               随心
             </div>
-            <div className="text-[11px] leading-none text-slate-400 dark:text-slate-500">
+            <div className="truncate text-[11px] leading-none text-slate-400 dark:text-slate-500">
               工作计划 · 每日总结
             </div>
           </div>
         </div>
 
-        <button
-          onClick={onToggleFloating}
-          title="呼出/隐藏桌面迷你悬浮窗"
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-sky-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-sky-400"
-        >
-          <PictureInPicture2 className="h-4 w-4" />
-        </button>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            onClick={onToggleFloating}
+            title="呼出/隐藏桌面迷你悬浮窗"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-sky-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-sky-400"
+          >
+            <PictureInPicture2 className="h-4 w-4" />
+          </button>
+          <button
+            onClick={onToggleCollapse}
+            title="收起侧边栏"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Quick search button */}
@@ -187,9 +279,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClick={onOpenSearch}
           className="flex w-full items-center gap-2 rounded-lg border border-slate-200/80 bg-white/80 px-2.5 py-1.5 text-xs text-slate-400 transition hover:border-slate-300 hover:text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-500 dark:hover:border-slate-700 dark:hover:text-slate-300"
         >
-          <Search className="h-3.5 w-3.5" />
-          <span>搜索计划、总结或文档</span>
-          <kbd className="ml-auto rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+          <Search className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">搜索计划、总结或文档</span>
+          <kbd className="ml-auto shrink-0 rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-400 dark:bg-slate-800 dark:text-slate-500">
             Ctrl K
           </kbd>
         </button>
@@ -210,7 +302,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }`}
             >
               {item.icon}
-              <span>{item.label}</span>
+              <span className="truncate">{item.label}</span>
               {item.extra}
             </button>
           );
@@ -336,13 +428,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Footer status & theme switch */}
       <div className="flex items-center justify-between border-t border-slate-200/75 px-3.5 py-2.5 text-xs text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
-        <span className="text-[11px] text-slate-400 dark:text-slate-500">
-          纯本地离线存储
+        <span className="truncate text-[11px] text-slate-400 dark:text-slate-500">
+          {isTauriRuntime() ? "纯本地离线存储" : "在线实时预览模式"}
         </span>
         <button
           onClick={onToggleTheme}
           title={theme === "dark" ? "切换为浅色主题" : "切换为深色主题"}
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
         >
           {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>

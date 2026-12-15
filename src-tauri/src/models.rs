@@ -3,6 +3,16 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SubTaskItem {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub completed: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TaskItem {
     pub id: String,
     pub date: String,
@@ -19,6 +29,8 @@ pub struct TaskItem {
     pub reminded: bool,
     #[serde(default)]
     pub completed: bool,
+    #[serde(default)]
+    pub subtasks: Vec<SubTaskItem>,
     #[serde(default)]
     pub sort_order: i32,
     pub created_at: String,
@@ -79,6 +91,18 @@ pub struct AppSettings {
     pub custom_data_dir: Option<String>,
     #[serde(default = "default_true")]
     pub summary_panel_open: bool,
+    #[serde(default = "default_true")]
+    pub sidebar_open: bool,
+    #[serde(default = "default_true")]
+    pub task_panel_open: bool,
+    #[serde(default = "default_sidebar_width")]
+    pub sidebar_width: f64,
+    #[serde(default = "default_summary_width")]
+    pub summary_width: f64,
+    #[serde(default = "default_true")]
+    pub attachments_open: bool,
+    #[serde(default = "default_attachments_height")]
+    pub attachments_height: f64,
 }
 
 fn default_theme() -> String {
@@ -99,6 +123,15 @@ fn default_pomodoro_minutes() -> u32 {
 fn default_break_minutes() -> u32 {
     5
 }
+fn default_sidebar_width() -> f64 {
+    248.0
+}
+fn default_summary_width() -> f64 {
+    400.0
+}
+fn default_attachments_height() -> f64 {
+    220.0
+}
 
 impl Default for AppSettings {
     fn default() -> Self {
@@ -112,6 +145,12 @@ impl Default for AppSettings {
             break_minutes: default_break_minutes(),
             custom_data_dir: None,
             summary_panel_open: true,
+            sidebar_open: true,
+            task_panel_open: true,
+            sidebar_width: default_sidebar_width(),
+            summary_width: default_summary_width(),
+            attachments_open: true,
+            attachments_height: default_attachments_height(),
         }
     }
 }

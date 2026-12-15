@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api, isTauriRuntime } from "./services/api";
 import type {
   AppSettings,
@@ -20,6 +21,7 @@ import { ExportSettingsView } from "./components/ExportSettingsView";
 import { FloatingWindow } from "./components/FloatingWindow";
 import { PreviewModal } from "./components/PreviewModal";
 import { SearchModal } from "./components/SearchModal";
+import { ResizeHandle } from "./components/ResizeHandle";
 
 function playGentleChime() {
   try {
@@ -79,7 +81,18 @@ const MainApp: React.FC = () => {
   const [isDraggingFileOver, setIsDraggingFileOver] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Persistent Pomodoro / Countdown state (keeps running across views!)
+  // Live draggable panel dimensions (synced to settings on drag end)
+  const [sidebarWidth, setSidebarWidth] = useState(248);
+  const [summaryWidth, setSummaryWidth] = useState(400);
+  const [attachmentsHeight, setAttachmentsHeight] = useState(220);
+  const sidebarWidthRef = useRef(sidebarWidth);
+  const summaryWidthRef = useRef(summaryWidth);
+  const attachmentsHeightRef = useRef(attachmentsHeight);
+  sidebarWidthRef.current = sidebarWidth;
+  summaryWidthRef.current = summaryWidth;
+  attachmentsHeightRef.current = attachmentsHeight;
+
+  // Persistent Pomodoro / Countdown state
   const [timerMode, setTimerMode] = useState<TimerMode>("pomodoro");
   const [customMinutes, setCustomMinutes] = useState(30);
   const [remainingSeconds, setRemainingSeconds] = useState(25 * 60);
@@ -103,6 +116,9 @@ const MainApp: React.FC = () => {
       setStore(snap.data);
       setDataDir(snap.dataDir);
       setDataRevision((v) => v + 1);
+      setSidebarWidth(snap.data.settings.sidebarWidth ?? 248);
+      setSummaryWidth(snap.data.settings.summaryWidth ?? 400);
+      setAttachmentsHeight(snap.data.settings.attachmentsHeight ?? 220);
     } catch (err) {
       showToast(`加载数据失败: ${String(err)}`);
     }
@@ -137,39 +153,73 @@ const MainApp: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Native OS drag-and-drop onto Tauri window -> archive docs into selectedDate
+  // Native OS drag-and-drop (Tauri) OR HTML5 drag-and-drop (browser preview)
   useEffect(() => {
-    if (!isTauriRuntime()) return;
-    let unlisten: (() => void) | null = null;
-    getCurrentWebview()
-      .onDragDropEvent(async (event) => {
-        if (event.payload.type === "enter" || event.payload.type === "over") {
-          setIsDraggingFileOver(true);
-        } else if (event.payload.type === "leave") {
-          setIsDraggingFileOver(false);
-        } else if (event.payload.type === "drop") {
-          setIsDraggingFileOver(false);
-          const paths = event.payload.paths;
-          if (paths && paths.length > 0) {
-            try {
-              const targetDate = selectedDateRef.current;
-              const added = await api.addAttachments(targetDate, paths);
-              if (added.length > 0) {
-                showToast(`已归档 ${added.length} 份文档到 ${targetDate}`);
-                setActiveView("today");
+    if (isTauriRuntime()) {
+      let unlisten: (() => void) | null = null;
+      getCurrentWebview()
+        .onDragDropEvent(async (event) => {
+          if (event.payload.type === "enter" || event.payload.type === "over") {
+            setIsDraggingFileOver(true);
+          } else if (event.payload.type === "leave") {
+            setIsDraggingFileOver(false);
+          } else if (event.payload.type === "drop") {
+            setIsDraggingFileOver(false);
+            const paths = event.payload.paths;
+            if (paths && paths.length > 0) {
+              try {
+                const targetDate = selectedDateRef.current;
+                const added = await api.addAttachments(targetDate, paths);
+                if (added.length > 0) {
+                  showToast(`已归档 ${added.length} 份文档到 ${targetDate}`);
+                  setActiveView("today");
+                }
+              } catch (err) {
+                showToast(`文档归档失败: ${String(err)}`);
               }
-            } catch (err) {
-              showToast(`文档归档失败: ${String(err)}`);
             }
           }
-        }
-      })
-      .then((fn) => {
-        unlisten = fn;
-      })
-      .catch(() => {});
+        })
+        .then((fn) => {
+          unlisten = fn;
+        })
+        .catch(() => {});
+      return () => {
+        if (unlisten) unlisten();
+      };
+    }
+
+    // Browser preview drag-and-drop fallback
+    const onDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) {
+        e.preventDefault();
+        setIsDraggingFileOver(true);
+      }
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (e.relatedTarget === null) setIsDraggingFileOver(false);
+    };
+    const onDrop = async (e: DragEvent) => {
+      if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) return;
+      e.preventDefault();
+      setIsDraggingFileOver(false);
+      const targetDate = selectedDateRef.current;
+      const added = await api.addBrowserFiles(
+        targetDate,
+        Array.from(e.dataTransfer.files)
+      );
+      if (added.length > 0) {
+        showToast(`已提交 ${added.length} 份预览文档到 ${targetDate}`);
+        setActiveView("today");
+      }
+    };
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
     return () => {
-      if (unlisten) unlisten();
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
     };
   }, [showToast]);
 
@@ -237,7 +287,14 @@ const MainApp: React.FC = () => {
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerRunning, timerMode, totalSeconds, linkedTaskId, store?.tasks, showToast]);
+  }, [
+    timerRunning,
+    timerMode,
+    totalSeconds,
+    linkedTaskId,
+    store?.tasks,
+    showToast,
+  ]);
 
   const handleSelectTimerMode = (nextMode: TimerMode) => {
     setTimerRunning(false);
@@ -289,14 +346,24 @@ const MainApp: React.FC = () => {
     setStore((prev) => (prev ? { ...prev, settings: saved } : prev));
   };
 
+  const sidebarOpen = store.settings.sidebarOpen ?? true;
+  const taskPanelOpen = store.settings.taskPanelOpen ?? true;
+  const summaryPanelOpen = store.settings.summaryPanelOpen ?? true;
+  const attachmentsOpen = store.settings.attachmentsOpen ?? true;
+
   const dayTasks = store.tasks.filter((t) => t.date === selectedDate);
   const todayTasks = store.tasks.filter((t) => t.date === today);
   const dayAttachments = store.attachments.filter((a) => a.date === selectedDate);
 
   return (
     <div className="relative flex h-screen w-screen overflow-hidden bg-white text-slate-900 dark:bg-[#0F141C] dark:text-slate-100">
-      {/* Left Sidebar */}
+      {/* Pane 1: Left Sidebar (collapsible + draggable width) */}
       <Sidebar
+        collapsed={!sidebarOpen}
+        width={sidebarWidth}
+        onToggleCollapse={() =>
+          void updateSettings({ ...store.settings, sidebarOpen: !sidebarOpen })
+        }
         activeView={activeView}
         onSelectView={setActiveView}
         selectedDate={selectedDate}
@@ -322,61 +389,175 @@ const MainApp: React.FC = () => {
         pomodoroBadge={pomodoroBadge}
       />
 
+      {sidebarOpen && (
+        <ResizeHandle
+          direction="horizontal"
+          onDelta={(delta) =>
+            setSidebarWidth((w) => Math.max(190, Math.min(380, w + delta)))
+          }
+          onDragEnd={() =>
+            void updateSettings({
+              ...store.settings,
+              sidebarWidth: sidebarWidthRef.current,
+            })
+          }
+          onReset={() => {
+            setSidebarWidth(248);
+            void updateSettings({ ...store.settings, sidebarWidth: 248 });
+          }}
+          title="左右拖动调整侧边栏宽度（双击恢复默认）"
+        />
+      )}
+
       {/* Main Content Area */}
       <main className="flex min-w-0 flex-1 overflow-hidden">
         {activeView === "today" && (
           <>
-            <TaskPanel
-              selectedDate={selectedDate}
-              onSelectDate={(d) => {
-                setSelectedDate(d);
-                const parsed = parseISODate(d);
-                setCalendarMonth({
-                  year: parsed.getFullYear(),
-                  month: parsed.getMonth(),
-                });
-              }}
-              tasks={store.tasks}
-              summaryPanelOpen={store.settings.summaryPanelOpen}
-              onToggleSummaryPanel={() =>
-                void updateSettings({
-                  ...store.settings,
-                  summaryPanelOpen: !store.settings.summaryPanelOpen,
-                })
-              }
-              onCreateTask={async (input: CreateTaskInput) => {
-                await api.createTask(input);
-              }}
-              onUpdateTask={async (input: UpdateTaskInput) => {
-                await api.updateTask(input);
-              }}
-              onDeleteTask={async (id: string) => {
-                await api.deleteTask(id);
-              }}
-              onReorderTasks={async (date, orderedIds) => {
-                await api.reorderTasks(date, orderedIds);
-              }}
-              onPostponeUnfinished={async (fromDate, toDate) => {
-                const count = await api.postponeUnfinishedTasks(fromDate, toDate);
-                if (count > 0) {
-                  showToast(`已将 ${count} 项未完成计划顺延至 ${toDate}`);
+            {/* Pane 2: Center Task Panel (collapsible) */}
+            {taskPanelOpen ? (
+              <TaskPanel
+                selectedDate={selectedDate}
+                onSelectDate={(d) => {
+                  setSelectedDate(d);
+                  const parsed = parseISODate(d);
+                  setCalendarMonth({
+                    year: parsed.getFullYear(),
+                    month: parsed.getMonth(),
+                  });
+                }}
+                tasks={store.tasks}
+                summaries={store.summaries}
+                attachments={store.attachments}
+                summaryPanelOpen={summaryPanelOpen}
+                onToggleSummaryPanel={() =>
+                  void updateSettings({
+                    ...store.settings,
+                    summaryPanelOpen: !summaryPanelOpen,
+                    taskPanelOpen: true,
+                  })
                 }
-              }}
-              onFocusTaskInPomodoro={(task: TaskItem) => {
-                setLinkedTaskId(task.id);
-                setTimerMode("pomodoro");
-                if (!timerRunning) {
-                  const dur = pomoMinutesSetting * 60;
-                  setTotalSeconds(dur);
-                  setRemainingSeconds(dur);
+                onCreateTask={async (input: CreateTaskInput) => {
+                  await api.createTask(input);
+                }}
+                onUpdateTask={async (input: UpdateTaskInput) => {
+                  await api.updateTask(input);
+                }}
+                onDeleteTask={async (id: string) => {
+                  await api.deleteTask(id);
+                }}
+                onAddSubtask={async (taskId, title) => {
+                  await api.addSubtask(taskId, title);
+                }}
+                onUpdateSubtask={async (taskId, subtaskId, patch) => {
+                  await api.updateSubtask(taskId, subtaskId, patch);
+                }}
+                onDeleteSubtask={async (taskId, subtaskId) => {
+                  await api.deleteSubtask(taskId, subtaskId);
+                }}
+                onReorderTasks={async (date, orderedIds) => {
+                  await api.reorderTasks(date, orderedIds);
+                }}
+                onPostponeUnfinished={async (fromDate, toDate) => {
+                  const count = await api.postponeUnfinishedTasks(fromDate, toDate);
+                  if (count > 0) {
+                    showToast(`已将 ${count} 项未完成计划顺延至 ${toDate}`);
+                  }
+                }}
+                onFocusTaskInPomodoro={(task: TaskItem) => {
+                  setLinkedTaskId(task.id);
+                  setTimerMode("pomodoro");
+                  if (!timerRunning) {
+                    const dur = pomoMinutesSetting * 60;
+                    setTotalSeconds(dur);
+                    setRemainingSeconds(dur);
+                  }
+                  setActiveView("pomodoro");
+                }}
+              />
+            ) : (
+              /* Collapsed edge tab for Center Task Panel */
+              <button
+                type="button"
+                onClick={() =>
+                  void updateSettings({ ...store.settings, taskPanelOpen: true })
                 }
-                setActiveView("pomodoro");
-              }}
-            />
+                title="展开日计划面板"
+                className="flex h-full w-9 shrink-0 flex-col items-center justify-center gap-2 border-r border-slate-200/80 bg-slate-50/80 text-slate-400 transition hover:bg-sky-50/70 hover:text-sky-600 dark:border-slate-800/80 dark:bg-[#10151E] dark:hover:bg-sky-500/10 dark:hover:text-sky-300"
+              >
+                <ChevronRight className="h-4 w-4" />
+                <span className="text-[11px] font-medium tracking-widest [writing-mode:vertical-rl]">
+                  展开日计划
+                </span>
+              </button>
+            )}
 
-            {store.settings.summaryPanelOpen && (
+            {/* Resizable Divider between Pane 2 and Pane 3 */}
+            {taskPanelOpen && summaryPanelOpen && (
+              <ResizeHandle
+                direction="horizontal"
+                onDelta={(delta) =>
+                  setSummaryWidth((w) => Math.max(260, Math.min(760, w - delta)))
+                }
+                onDragEnd={() =>
+                  void updateSettings({
+                    ...store.settings,
+                    summaryWidth: summaryWidthRef.current,
+                  })
+                }
+                onReset={() => {
+                  setSummaryWidth(400);
+                  void updateSettings({ ...store.settings, summaryWidth: 400 });
+                }}
+                title="左右拖动调整计划栏与总结栏宽度（双击恢复默认）"
+              />
+            )}
+
+            {/* Pane 3: Right Daily Summary & Document Panel (collapsible + draggable) */}
+            {summaryPanelOpen ? (
               <SummaryPanel
                 selectedDate={selectedDate}
+                width={summaryWidth}
+                expandedFull={!taskPanelOpen}
+                attachmentsOpen={attachmentsOpen}
+                attachmentsHeight={attachmentsHeight}
+                onToggleExpandFull={() =>
+                  void updateSettings({
+                    ...store.settings,
+                    taskPanelOpen: !taskPanelOpen,
+                    summaryPanelOpen: true,
+                  })
+                }
+                onCollapseSelf={() =>
+                  void updateSettings({
+                    ...store.settings,
+                    summaryPanelOpen: false,
+                    taskPanelOpen: true,
+                  })
+                }
+                onToggleAttachmentsOpen={() =>
+                  void updateSettings({
+                    ...store.settings,
+                    attachmentsOpen: !attachmentsOpen,
+                  })
+                }
+                onResizeAttachmentsHeight={(delta) =>
+                  setAttachmentsHeight((h) =>
+                    Math.max(110, Math.min(420, h + delta))
+                  )
+                }
+                onCommitAttachmentsHeight={() =>
+                  void updateSettings({
+                    ...store.settings,
+                    attachmentsHeight: attachmentsHeightRef.current,
+                  })
+                }
+                onResetAttachmentsHeight={() => {
+                  setAttachmentsHeight(220);
+                  void updateSettings({
+                    ...store.settings,
+                    attachmentsHeight: 220,
+                  });
+                }}
                 summary={store.summaries[selectedDate]}
                 dayTasks={dayTasks}
                 attachments={dayAttachments}
@@ -385,9 +566,7 @@ const MainApp: React.FC = () => {
                   await api.saveDailySummary(date, content);
                 }}
                 onPickAndUploadDocs={async (date) => {
-                  const paths = await api.pickFilesForAttachment();
-                  if (paths.length === 0) return;
-                  const added = await api.addAttachments(date, paths);
+                  const added = await api.pickAndAddAttachments(date);
                   if (added.length > 0) {
                     showToast(`已提交并归档 ${added.length} 份文档`);
                   }
@@ -412,6 +591,29 @@ const MainApp: React.FC = () => {
                   showToast("已移除归档文档");
                 }}
               />
+            ) : (
+              /* Collapsed edge tab for Right Summary Panel */
+              <button
+                type="button"
+                onClick={() =>
+                  void updateSettings({
+                    ...store.settings,
+                    summaryPanelOpen: true,
+                  })
+                }
+                title="展开每日总结与文档面板"
+                className="flex h-full w-9 shrink-0 flex-col items-center justify-center gap-2 border-l border-slate-200/80 bg-[#FAFBFC] text-slate-400 transition hover:bg-sky-50/70 hover:text-sky-600 dark:border-slate-800/80 dark:bg-[#11161F] dark:hover:bg-sky-500/10 dark:hover:text-sky-300"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span className="text-[11px] font-medium tracking-widest [writing-mode:vertical-rl]">
+                  每日总结
+                </span>
+                {dayAttachments.length > 0 && (
+                  <span className="rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-600 tabular-nums dark:text-sky-300">
+                    {dayAttachments.length}
+                  </span>
+                )}
+              </button>
             )}
           </>
         )}
@@ -489,7 +691,7 @@ const MainApp: React.FC = () => {
         )}
       </main>
 
-      {/* Dragging overlay when summary panel is hidden or on other view */}
+      {/* Dragging overlay when dragging files from Explorer */}
       {isDraggingFileOver && (
         <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-sky-500/10 backdrop-blur-[1px]">
           <div className="rounded-2xl border-2 border-dashed border-sky-500 bg-white/95 px-8 py-6 text-center shadow-xl dark:bg-slate-900/95">

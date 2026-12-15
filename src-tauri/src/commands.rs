@@ -1,6 +1,6 @@
 use crate::models::{
     AppSettings, AttachmentItem, AttachmentPreview, CreateTaskInput, DailySummary,
-    LogPomodoroInput, PomodoroSession, StoreSnapshot, TaskItem, UpdateTaskInput,
+    LogPomodoroInput, PomodoroSession, StoreSnapshot, SubTaskItem, TaskItem, UpdateTaskInput,
 };
 use crate::storage::{
     copy_dir_recursive, load_store_from_dir, persist_store, sanitize_settings, AppState,
@@ -104,6 +104,7 @@ pub fn create_task(
         remind_before_minutes: input.remind_before_minutes,
         reminded: false,
         completed: false,
+        subtasks: Vec::new(),
         sort_order: max_order + 1,
         created_at: ts.clone(),
         updated_at: ts,
@@ -190,6 +191,107 @@ pub fn delete_task(
         emit_data_changed(&app);
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn add_subtask(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+    title: String,
+) -> Result<TaskItem, String> {
+    let trimmed = title.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("子任务内容不能为空".to_string());
+    }
+    let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
+    let updated = {
+        let task = guard
+            .data
+            .tasks
+            .iter_mut()
+            .find(|t| t.id == task_id)
+            .ok_or_else(|| "未找到父任务".to_string())?;
+        let ts = now_iso();
+        task.subtasks.push(SubTaskItem {
+            id: Uuid::new_v4().to_string(),
+            title: trimmed,
+            completed: false,
+            created_at: ts.clone(),
+        });
+        task.updated_at = ts;
+        task.clone()
+    };
+    persist_store(&mut guard)?;
+    drop(guard);
+    emit_data_changed(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn update_subtask(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+    subtask_id: String,
+    title: Option<String>,
+    completed: Option<bool>,
+) -> Result<TaskItem, String> {
+    let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
+    let updated = {
+        let task = guard
+            .data
+            .tasks
+            .iter_mut()
+            .find(|t| t.id == task_id)
+            .ok_or_else(|| "未找到父任务".to_string())?;
+        let sub = task
+            .subtasks
+            .iter_mut()
+            .find(|s| s.id == subtask_id)
+            .ok_or_else(|| "未找到该子任务".to_string())?;
+        if let Some(new_title) = title {
+            let trimmed = new_title.trim().to_string();
+            if trimmed.is_empty() {
+                return Err("子任务内容不能为空".to_string());
+            }
+            sub.title = trimmed;
+        }
+        if let Some(done) = completed {
+            sub.completed = done;
+        }
+        task.updated_at = now_iso();
+        task.clone()
+    };
+    persist_store(&mut guard)?;
+    drop(guard);
+    emit_data_changed(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn delete_subtask(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+    subtask_id: String,
+) -> Result<TaskItem, String> {
+    let mut guard = state.inner.lock().map_err(|e| e.to_string())?;
+    let updated = {
+        let task = guard
+            .data
+            .tasks
+            .iter_mut()
+            .find(|t| t.id == task_id)
+            .ok_or_else(|| "未找到父任务".to_string())?;
+        task.subtasks.retain(|s| s.id != subtask_id);
+        task.updated_at = now_iso();
+        task.clone()
+    };
+    persist_store(&mut guard)?;
+    drop(guard);
+    emit_data_changed(&app);
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -697,6 +799,14 @@ pub fn generate_export_text(
                 }
                 if !t.note.is_empty() {
                     out.push_str(&format!("    备注：{}\n", t.note));
+                }
+                for sub in &t.subtasks {
+                    let smark = if sub.completed { "[x]" } else { "[ ]" };
+                    if is_md {
+                        out.push_str(&format!("  - {} {}\n", smark, sub.title));
+                    } else {
+                        out.push_str(&format!("    {} {}\n", smark, sub.title));
+                    }
                 }
             }
             out.push('\n');

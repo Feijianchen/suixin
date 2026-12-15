@@ -1,3 +1,10 @@
+export interface SubTaskItem {
+  id: string;
+  title: string;
+  completed: boolean;
+  createdAt: string;
+}
+
 export interface TaskItem {
   id: string;
   date: string; // YYYY-MM-DD
@@ -8,6 +15,7 @@ export interface TaskItem {
   remindBeforeMinutes: number | null; // null=off, 0=on time, 5=5m before, 15=15m before
   reminded: boolean;
   completed: boolean;
+  subtasks: SubTaskItem[];
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
@@ -50,6 +58,12 @@ export interface AppSettings {
   breakMinutes: number;
   customDataDir: string | null;
   summaryPanelOpen: boolean;
+  sidebarOpen: boolean;
+  taskPanelOpen: boolean;
+  sidebarWidth: number;
+  summaryWidth: number;
+  attachmentsOpen: boolean;
+  attachmentsHeight: number;
 }
 
 export interface StoreData {

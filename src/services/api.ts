@@ -26,8 +26,35 @@ export function isTauriRuntime(): boolean {
   );
 }
 
-// Browser-only localStorage fallback so `pnpm dev` in Chrome still previews cleanly
+// Browser preview storage (LocalStorage + in-memory file blobs for live doc preview)
 const LS_KEY = "suixin_preview_store_v1";
+const BROWSER_FILES_KEY = "suixin_preview_files_v1";
+
+interface BrowserStoredFile {
+  kind: "text" | "markdown" | "image" | "external";
+  content: string | null;
+  objectUrl?: string;
+}
+
+const memoryBlobUrls = new Map<string, string>();
+
+function readBrowserFiles(): Record<string, BrowserStoredFile> {
+  try {
+    const raw = localStorage.getItem(BROWSER_FILES_KEY);
+    if (raw) return JSON.parse(raw) as Record<string, BrowserStoredFile>;
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+function writeBrowserFiles(files: Record<string, BrowserStoredFile>) {
+  try {
+    localStorage.setItem(BROWSER_FILES_KEY, JSON.stringify(files));
+  } catch {
+    // quota exceeded: still keep objectUrl in memory
+  }
+}
 
 function defaultSettings(): AppSettings {
   return {
@@ -40,13 +67,32 @@ function defaultSettings(): AppSettings {
     breakMinutes: 5,
     customDataDir: null,
     summaryPanelOpen: true,
+    sidebarOpen: true,
+    taskPanelOpen: true,
+    sidebarWidth: 248,
+    summaryWidth: 400,
+    attachmentsOpen: true,
+    attachmentsHeight: 220,
   };
 }
 
 function readLocalStore(): StoreData {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (raw) return JSON.parse(raw) as StoreData;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StoreData>;
+      return {
+        version: parsed.version ?? 1,
+        tasks: (parsed.tasks ?? []).map((t) => ({
+          ...t,
+          subtasks: t.subtasks ?? [],
+        })),
+        summaries: parsed.summaries ?? {},
+        attachments: parsed.attachments ?? [],
+        pomodoroSessions: parsed.pomodoroSessions ?? [],
+        settings: { ...defaultSettings(), ...(parsed.settings ?? {}) },
+      };
+    }
   } catch {
     // ignore
   }
@@ -65,12 +111,118 @@ function writeLocalStore(data: StoreData) {
   window.dispatchEvent(new Event("suixin-local-change"));
 }
 
+function pickBrowserFiles(): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.onchange = () => {
+      resolve(Array.from(input.files ?? []));
+    };
+    input.click();
+  });
+}
+
+function readFileAsDataURL(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function generateBrowserExportText(
+  store: StoreData,
+  params: {
+    startDate: string;
+    endDate: string;
+    format: "md" | "txt";
+    includeSummary: boolean;
+    includeAttachments: boolean;
+  }
+): string {
+  const isMd = params.format !== "txt";
+  const dateSet = new Set<string>();
+  for (const t of store.tasks) {
+    if (t.date >= params.startDate && t.date <= params.endDate) dateSet.add(t.date);
+  }
+  if (params.includeSummary) {
+    for (const d of Object.keys(store.summaries)) {
+      if (d >= params.startDate && d <= params.endDate) dateSet.add(d);
+    }
+  }
+  if (params.includeAttachments) {
+    for (const a of store.attachments) {
+      if (a.date >= params.startDate && a.date <= params.endDate) dateSet.add(a.date);
+    }
+  }
+  const dates = Array.from(dateSet).sort();
+  let out = isMd
+    ? `# 随心工作计划与总结（${params.startDate} ~ ${params.endDate}）\n\n`
+    : `随心工作计划与总结（${params.startDate} ~ ${params.endDate}）\n${"=".repeat(36)}\n\n`;
+
+  if (dates.length === 0) {
+    return out + "该时间段内暂无计划或总结记录。\n";
+  }
+
+  for (const date of dates) {
+    out += isMd ? `## ${date}\n\n` : `【${date}】\n`;
+    const dayTasks = store.tasks
+      .filter((t) => t.date === date)
+      .sort((a, b) => {
+        if (a.startTime && b.startTime && a.startTime !== b.startTime) {
+          return a.startTime.localeCompare(b.startTime);
+        }
+        if (a.startTime && !b.startTime) return -1;
+        if (!a.startTime && b.startTime) return 1;
+        return a.sortOrder - b.sortOrder;
+      });
+    if (dayTasks.length > 0) {
+      out += isMd ? "### 工作计划\n" : "工作计划：\n";
+      for (const t of dayTasks) {
+        const mark = t.completed ? "[x]" : "[ ]";
+        const timePart = t.startTime
+          ? t.endTime
+            ? `[${t.startTime}-${t.endTime}] `
+            : `[${t.startTime}] `
+          : "";
+        out += isMd ? `- ${mark} ${timePart}${t.title}\n` : `  ${mark} ${timePart}${t.title}\n`;
+        if (t.note) out += `    备注：${t.note}\n`;
+        for (const sub of t.subtasks ?? []) {
+          const sm = sub.completed ? "[x]" : "[ ]";
+          out += isMd ? `  - ${sm} ${sub.title}\n` : `    ${sm} ${sub.title}\n`;
+        }
+      }
+      out += "\n";
+    }
+    if (params.includeSummary) {
+      const s = store.summaries[date];
+      if (s?.content.trim()) {
+        out += isMd ? "### 每日总结\n" : "每日总结：\n";
+        out += `${s.content.trim()}\n\n`;
+      }
+    }
+    if (params.includeAttachments) {
+      const atts = store.attachments.filter((a) => a.date === date);
+      if (atts.length > 0) {
+        out += isMd ? "### 归档文档\n" : "归档文档：\n";
+        for (const a of atts) {
+          out += `- ${a.originalName} (${a.storedRelPath})\n`;
+        }
+        out += "\n";
+      }
+    }
+  }
+  return out;
+}
+
 export const api = {
   async getAllData(): Promise<StoreSnapshot> {
     if (isTauriRuntime()) {
       return invoke<StoreSnapshot>("get_all_data");
     }
-    return { data: readLocalStore(), dataDir: "(浏览器预览模式 · LocalStorage)" };
+    return { data: readLocalStore(), dataDir: "(在线预览模式 · 浏览器本地存储)" };
   },
 
   async createTask(input: CreateTaskInput): Promise<TaskItem> {
@@ -89,6 +241,7 @@ export const api = {
       remindBeforeMinutes: input.remindBeforeMinutes ?? null,
       reminded: false,
       completed: false,
+      subtasks: [],
       sortOrder: store.tasks.filter((t) => t.date === input.date).length,
       createdAt: ts,
       updatedAt: ts,
@@ -132,6 +285,60 @@ export const api = {
     const store = readLocalStore();
     store.tasks = store.tasks.filter((t) => t.id !== id);
     writeLocalStore(store);
+  },
+
+  async addSubtask(taskId: string, title: string): Promise<TaskItem> {
+    if (isTauriRuntime()) {
+      return invoke<TaskItem>("add_subtask", { taskId, title });
+    }
+    const store = readLocalStore();
+    const task = store.tasks.find((t) => t.id === taskId);
+    if (!task) throw new Error("未找到父任务");
+    task.subtasks = task.subtasks ?? [];
+    task.subtasks.push({
+      id: crypto.randomUUID(),
+      title: title.trim(),
+      completed: false,
+      createdAt: new Date().toISOString(),
+    });
+    writeLocalStore(store);
+    return task;
+  },
+
+  async updateSubtask(
+    taskId: string,
+    subtaskId: string,
+    patch: { title?: string; completed?: boolean }
+  ): Promise<TaskItem> {
+    if (isTauriRuntime()) {
+      return invoke<TaskItem>("update_subtask", {
+        taskId,
+        subtaskId,
+        title: patch.title ?? null,
+        completed: patch.completed ?? null,
+      });
+    }
+    const store = readLocalStore();
+    const task = store.tasks.find((t) => t.id === taskId);
+    if (!task) throw new Error("未找到父任务");
+    const sub = (task.subtasks ?? []).find((s) => s.id === subtaskId);
+    if (!sub) throw new Error("未找到子任务");
+    if (patch.title !== undefined) sub.title = patch.title.trim();
+    if (patch.completed !== undefined) sub.completed = patch.completed;
+    writeLocalStore(store);
+    return task;
+  },
+
+  async deleteSubtask(taskId: string, subtaskId: string): Promise<TaskItem> {
+    if (isTauriRuntime()) {
+      return invoke<TaskItem>("delete_subtask", { taskId, subtaskId });
+    }
+    const store = readLocalStore();
+    const task = store.tasks.find((t) => t.id === taskId);
+    if (!task) throw new Error("未找到父任务");
+    task.subtasks = (task.subtasks ?? []).filter((s) => s.id !== subtaskId);
+    writeLocalStore(store);
+    return task;
   },
 
   async batchUpdateTasks(ids: string[], completed: boolean): Promise<void> {
@@ -203,14 +410,62 @@ export const api = {
     return summary;
   },
 
-  async pickFilesForAttachment(): Promise<string[]> {
-    if (!isTauriRuntime()) return [];
-    const selected = await openDialog({
-      multiple: true,
-      title: "选择要提交归档的总结文档",
-    });
-    if (!selected) return [];
-    return Array.isArray(selected) ? selected : [selected];
+  async pickAndAddAttachments(date: string): Promise<AttachmentItem[]> {
+    if (isTauriRuntime()) {
+      const selected = await openDialog({
+        multiple: true,
+        title: "选择要提交归档的总结文档",
+      });
+      if (!selected) return [];
+      const paths = Array.isArray(selected) ? selected : [selected];
+      return invoke<AttachmentItem[]>("add_attachments", { date, sourcePaths: paths });
+    }
+    const files = await pickBrowserFiles();
+    return api.addBrowserFiles(date, files);
+  },
+
+  async addBrowserFiles(date: string, files: File[]): Promise<AttachmentItem[]> {
+    if (files.length === 0) return [];
+    const store = readLocalStore();
+    const storedFiles = readBrowserFiles();
+    const added: AttachmentItem[] = [];
+
+    for (const file of files) {
+      const id = crypto.randomUUID();
+      const ext = (file.name.split(".").pop() ?? "").toLowerCase();
+      const item: AttachmentItem = {
+        id,
+        date,
+        originalName: file.name,
+        storedRelPath: `browser-preview/${date}/${file.name}`,
+        fileSize: file.size,
+        mimeType: file.type || "application/octet-stream",
+        extension: ext,
+        createdAt: new Date().toISOString(),
+      };
+      store.attachments.push(item);
+      added.push(item);
+
+      const url = URL.createObjectURL(file);
+      memoryBlobUrls.set(id, url);
+
+      if (["md", "markdown", "txt", "json", "csv", "log"].includes(ext) && file.size <= 512 * 1024) {
+        const text = await file.text();
+        storedFiles[id] = {
+          kind: ext === "md" || ext === "markdown" ? "markdown" : "text",
+          content: text,
+        };
+      } else if (["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext) && file.size <= 3 * 1024 * 1024) {
+        const dataUrl = await readFileAsDataURL(file);
+        storedFiles[id] = { kind: "image", content: dataUrl };
+      } else {
+        storedFiles[id] = { kind: "external", content: null };
+      }
+    }
+
+    writeBrowserFiles(storedFiles);
+    writeLocalStore(store);
+    return added;
   },
 
   async addAttachments(date: string, sourcePaths: string[]): Promise<AttachmentItem[]> {
@@ -226,6 +481,10 @@ export const api = {
     }
     const store = readLocalStore();
     store.attachments = store.attachments.filter((a) => a.id !== id);
+    const files = readBrowserFiles();
+    delete files[id];
+    writeBrowserFiles(files);
+    memoryBlobUrls.delete(id);
     writeLocalStore(store);
   },
 
@@ -233,12 +492,26 @@ export const api = {
     if (isTauriRuntime()) {
       return invoke<AttachmentPreview>("read_attachment_preview", { id });
     }
-    return { kind: "external", content: null, fullPath: "", truncated: false };
+    const files = readBrowserFiles();
+    const entry = files[id];
+    if (entry) {
+      return {
+        kind: entry.kind,
+        content: entry.content,
+        fullPath: "(在线预览模式)",
+        truncated: false,
+      };
+    }
+    return { kind: "external", content: null, fullPath: "(在线预览模式)", truncated: false };
   },
 
   async openAttachmentExternal(id: string): Promise<void> {
     if (isTauriRuntime()) {
       return invoke("open_attachment_external", { id });
+    }
+    const url = memoryBlobUrls.get(id);
+    if (url) {
+      window.open(url, "_blank");
     }
   },
 
@@ -283,7 +556,7 @@ export const api = {
     if (isTauriRuntime()) {
       return invoke<string>("generate_export_text", params);
     }
-    return `# 随心导出预览（${params.startDate} ~ ${params.endDate}）\n`;
+    return generateBrowserExportText(readLocalStore(), params);
   },
 
   async exportToFile(defaultName: string, format: "md" | "txt", content: string): Promise<boolean> {
@@ -335,7 +608,7 @@ export const api = {
     if (isTauriRuntime()) {
       return invoke<string>("change_data_dir", { newDir, migrate });
     }
-    return "(浏览器预览模式)";
+    return "(在线预览模式 · 浏览器本地存储)";
   },
 
   async openDataDir(): Promise<void> {
@@ -348,23 +621,33 @@ export const api = {
     if (isTauriRuntime()) {
       return invoke<boolean>("toggle_floating_window");
     }
-    return false;
+    window.open("/?mode=floating", "suixin-floating", "width=340,height=480");
+    return true;
   },
 
   async showMainWindow(): Promise<void> {
     if (isTauriRuntime()) {
       return invoke("show_main_window");
     }
+    window.focus();
   },
 
   async setFloatingAlwaysOnTop(alwaysOnTop: boolean): Promise<void> {
     if (isTauriRuntime()) {
       return invoke("set_floating_always_on_top", { alwaysOnTop });
     }
+    const store = readLocalStore();
+    store.settings.floatingAlwaysOnTop = alwaysOnTop;
+    writeLocalStore(store);
   },
 
   async notify(title: string, body: string): Promise<void> {
-    if (!isTauriRuntime()) return;
+    if (!isTauriRuntime()) {
+      if ("Notification" in window && Notification.permission === "granted") {
+        new Notification(title, { body });
+      }
+      return;
+    }
     try {
       let granted = await isPermissionGranted();
       if (!granted) {
@@ -375,7 +658,7 @@ export const api = {
         sendNotification({ title, body });
       }
     } catch {
-      // ignore notification errors gracefully
+      // ignore
     }
   },
 
@@ -383,8 +666,15 @@ export const api = {
     if (isTauriRuntime()) {
       return listen("suixin://data-changed", () => cb());
     }
-    const handler = () => cb();
-    window.addEventListener("suixin-local-change", handler);
-    return () => window.removeEventListener("suixin-local-change", handler);
+    const localHandler = () => cb();
+    const storageHandler = (e: StorageEvent) => {
+      if (e.key === LS_KEY) cb();
+    };
+    window.addEventListener("suixin-local-change", localHandler);
+    window.addEventListener("storage", storageHandler);
+    return () => {
+      window.removeEventListener("suixin-local-change", localHandler);
+      window.removeEventListener("storage", storageHandler);
+    };
   },
 };

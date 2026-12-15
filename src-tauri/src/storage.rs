@@ -167,6 +167,12 @@ pub fn sanitize_settings(mut s: AppSettings) -> AppSettings {
     s.floating_opacity = s.floating_opacity.clamp(0.45, 1.0);
     s.pomodoro_minutes = s.pomodoro_minutes.clamp(1, 180);
     s.break_minutes = s.break_minutes.clamp(1, 60);
+    s.sidebar_width = s.sidebar_width.clamp(190.0, 380.0);
+    s.summary_width = s.summary_width.clamp(260.0, 760.0);
+    s.attachments_height = s.attachments_height.clamp(110.0, 420.0);
+    if !s.task_panel_open && !s.summary_panel_open {
+        s.task_panel_open = true;
+    }
     if s.global_shortcut.trim().is_empty() {
         s.global_shortcut = "Alt+K".to_string();
     }
@@ -207,6 +213,7 @@ mod tests {
             remind_before_minutes: Some(5),
             reminded: false,
             completed: false,
+            subtasks: Vec::new(),
             sort_order: 0,
             created_at: "2026-12-15T10:00:00+08:00".into(),
             updated_at: "2026-12-15T10:00:00+08:00".into(),

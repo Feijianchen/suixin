@@ -81,6 +81,26 @@ export function getWeekRangeISO(anchorISO: string): { start: string; end: string
   return { start, end };
 }
 
+export function getWeekDays(anchorISO: string): {
+  date: string;
+  day: number;
+  month: number;
+  weekday: string;
+}[] {
+  const { start } = getWeekRangeISO(anchorISO);
+  const labels = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  return labels.map((weekday, idx) => {
+    const iso = addDaysISO(start, idx);
+    const d = parseISODate(iso);
+    return {
+      date: iso,
+      day: d.getDate(),
+      month: d.getMonth() + 1,
+      weekday,
+    };
+  });
+}
+
 export function getMonthRangeISO(year: number, monthIndex0: number): {
   start: string;
   end: string;

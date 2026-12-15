@@ -3,6 +3,8 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   ExternalLink,
   File,
@@ -11,6 +13,9 @@ import {
   FileText,
   FolderOpen,
   ListChecks,
+  Maximize2,
+  Minimize2,
+  PanelRightClose,
   PenLine,
   Trash2,
   Upload,
@@ -21,9 +26,20 @@ import {
   formatTimeRange,
   formatTimeShort,
 } from "../utils/date";
+import { ResizeHandle } from "./ResizeHandle";
 
 interface SummaryPanelProps {
   selectedDate: string;
+  width: number;
+  expandedFull: boolean;
+  attachmentsOpen: boolean;
+  attachmentsHeight: number;
+  onToggleExpandFull: () => void;
+  onCollapseSelf: () => void;
+  onToggleAttachmentsOpen: () => void;
+  onResizeAttachmentsHeight: (delta: number) => void;
+  onCommitAttachmentsHeight: () => void;
+  onResetAttachmentsHeight: () => void;
   summary: DailySummary | undefined;
   dayTasks: TaskItem[];
   attachments: AttachmentItem[];
@@ -89,6 +105,16 @@ function getDocBadge(ext: string): {
 
 export const SummaryPanel: React.FC<SummaryPanelProps> = ({
   selectedDate,
+  width,
+  expandedFull,
+  attachmentsOpen,
+  attachmentsHeight,
+  onToggleExpandFull,
+  onCollapseSelf,
+  onToggleAttachmentsOpen,
+  onResizeAttachmentsHeight,
+  onCommitAttachmentsHeight,
+  onResetAttachmentsHeight,
   summary,
   dayTasks,
   attachments,
@@ -191,7 +217,11 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
     if (completedTasks.length === 0) return;
     const lines = completedTasks.map((t) => {
       const range = formatTimeRange(t.startTime, t.endTime);
-      return range ? `- [${range}] ${t.title}` : `- ${t.title}`;
+      const main = range ? `- [${range}] ${t.title}` : `- ${t.title}`;
+      const subLines = (t.subtasks ?? [])
+        .filter((s) => s.completed)
+        .map((s) => `  - ${s.title}`);
+      return subLines.length > 0 ? `${main}\n${subLines.join("\n")}` : main;
     });
     const block = `### 今日完成\n${lines.join("\n")}\n\n### 复盘与明日计划\n- `;
     const next = draft.trim() ? `${draft.trim()}\n\n${block}` : block;
@@ -200,30 +230,40 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
   };
 
   return (
-    <aside className="flex h-full w-[380px] shrink-0 flex-col border-l border-slate-200/80 bg-[#FAFBFC] dark:border-slate-800/80 dark:bg-[#11161F] xl:w-[420px]">
+    <aside
+      style={expandedFull ? undefined : { width: `${width}px` }}
+      className={`flex h-full min-w-0 flex-col bg-[#FAFBFC] dark:bg-[#11161F] ${
+        expandedFull ? "flex-1" : "shrink-0"
+      }`}
+    >
       {/* Summary Header */}
-      <div className="flex items-center justify-between border-b border-slate-200/70 px-4 py-3.5 dark:border-slate-800/80">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 px-4 py-3.5 dark:border-slate-800/80">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="shrink-0 text-sm font-semibold text-slate-800 dark:text-slate-100">
             每日总结
           </h2>
+          {expandedFull && (
+            <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-600 tabular-nums dark:bg-sky-500/15 dark:text-sky-300">
+              {selectedDate}
+            </span>
+          )}
           {saveState === "saving" && (
-            <span className="text-[11px] text-slate-400">保存中...</span>
+            <span className="truncate text-[11px] text-slate-400">保存中...</span>
           )}
           {saveState === "saved" && (
-            <span className="flex items-center gap-0.5 text-[11px] text-emerald-600 dark:text-emerald-400">
+            <span className="flex shrink-0 items-center gap-0.5 text-[11px] text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="h-3 w-3" />
               已保存
             </span>
           )}
           {saveState === "idle" && summary?.updatedAt && (
-            <span className="text-[11px] text-slate-400 tabular-nums">
+            <span className="truncate text-[11px] text-slate-400 tabular-nums">
               {formatTimeShort(summary.updatedAt)} 更新
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           {completedTasks.length > 0 && (
             <button
               type="button"
@@ -232,7 +272,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
               className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-sky-600 transition hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/15"
             >
               <ListChecks className="h-3.5 w-3.5" />
-              <span>引入已完成</span>
+              <span className="hidden sm:inline">引入已完成</span>
             </button>
           )}
 
@@ -262,11 +302,35 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
               预览
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={onToggleExpandFull}
+            title={expandedFull ? "恢复显示日计划面板" : "收起日计划（宽屏写总结）"}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            {expandedFull ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          {!expandedFull && (
+            <button
+              type="button"
+              onClick={onCollapseSelf}
+              title="收起每日总结面板"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            >
+              <PanelRightClose className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
 
       {/* Editor / Preview Area */}
-      <div className="flex min-h-0 flex-1 flex-col px-4 pt-3 pb-2">
+      <div className="flex min-h-0 flex-1 flex-col px-4 pt-3 pb-2.5">
         {mode === "edit" ? (
           <textarea
             value={draft}
@@ -290,19 +354,45 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
         )}
       </div>
 
-      {/* Document Submission & Archive Zone */}
-      <div className="border-t border-slate-200/75 px-4 pt-3 pb-4 dark:border-slate-800/80">
-        <div className="mb-2 flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-              总结文档归档
-            </span>
+      {/* Resizable horizontal splitter between Summary editor and Attachments */}
+      {attachmentsOpen && (
+        <ResizeHandle
+          direction="vertical"
+          onDelta={(delta) => onResizeAttachmentsHeight(-delta)}
+          onDragEnd={onCommitAttachmentsHeight}
+          onReset={onResetAttachmentsHeight}
+          title="上下拖动调整文档区高度（双击恢复默认）"
+        />
+      )}
+
+      {/* Document Submission & Archive Zone (collapsible + resizable height) */}
+      <div
+        style={attachmentsOpen ? { height: `${attachmentsHeight}px` } : undefined}
+        className={`flex shrink-0 flex-col px-4 ${
+          attachmentsOpen
+            ? "pt-2.5 pb-3.5"
+            : "border-t border-slate-200/75 py-2.5 dark:border-slate-800/80"
+        }`}
+      >
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onToggleAttachmentsOpen}
+            className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 transition hover:text-sky-600 dark:text-slate-200 dark:hover:text-sky-400"
+          >
+            {attachmentsOpen ? (
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            ) : (
+              <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+            )}
+            <span>总结文档归档</span>
             {attachments.length > 0 && (
               <span className="rounded-full bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 tabular-nums dark:bg-slate-800 dark:text-slate-300">
                 {attachments.length}
               </span>
             )}
-          </div>
+          </button>
+
           <button
             type="button"
             onClick={() => onPickAndUploadDocs(selectedDate)}
@@ -313,81 +403,83 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({
           </button>
         </div>
 
-        {/* Dropzone hint */}
-        <div
-          onClick={() => onPickAndUploadDocs(selectedDate)}
-          className={`cursor-pointer rounded-xl border border-dashed px-3 py-2.5 text-center transition ${
-            isDraggingFileOver
-              ? "border-sky-500 bg-sky-50/90 text-sky-700 dark:bg-sky-500/20 dark:text-sky-200"
-              : "border-slate-300/80 bg-white/70 text-slate-400 hover:border-sky-400 hover:text-slate-600 dark:border-slate-700/80 dark:bg-slate-900/40 dark:text-slate-500 dark:hover:border-sky-500/60 dark:hover:text-slate-300"
-          }`}
-        >
-          <p className="text-[11.5px]">
-            {isDraggingFileOver
-              ? "松开鼠标，立即将文档归档到当天"
-              : "拖拽 Word / PDF / Markdown / 图片到窗口，或点击提交文档"}
-          </p>
-        </div>
+        {attachmentsOpen && (
+          <>
+            <div
+              onClick={() => onPickAndUploadDocs(selectedDate)}
+              className={`mt-2 shrink-0 cursor-pointer rounded-xl border border-dashed px-3 py-2 text-center transition ${
+                isDraggingFileOver
+                  ? "border-sky-500 bg-sky-50/90 text-sky-700 dark:bg-sky-500/20 dark:text-sky-200"
+                  : "border-slate-300/80 bg-white/70 text-slate-400 hover:border-sky-400 hover:text-slate-600 dark:border-slate-700/80 dark:bg-slate-900/40 dark:text-slate-500 dark:hover:border-sky-500/60 dark:hover:text-slate-300"
+              }`}
+            >
+              <p className="text-[11.5px]">
+                {isDraggingFileOver
+                  ? "松开鼠标，立即将文档归档到当天"
+                  : "拖拽 Word / PDF / Markdown / 图片到窗口，或点击提交文档"}
+              </p>
+            </div>
 
-        {/* Attached docs list */}
-        {attachments.length > 0 && (
-          <div className="mt-2.5 max-h-[188px] space-y-1.5 overflow-y-auto pr-0.5">
-            {attachments.map((att) => {
-              const badge = getDocBadge(att.extension);
-              return (
-                <div
-                  key={att.id}
-                  onClick={() => onPreviewAttachment(att)}
-                  className="group flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200/75 bg-white px-2.5 py-2 transition hover:border-sky-300 hover:shadow-2xs dark:border-slate-800 dark:bg-[#151B26] dark:hover:border-sky-500/40"
-                >
-                  <div
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${badge.colorClass}`}
-                  >
-                    {badge.icon}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
-                      {att.originalName}
+            {attachments.length > 0 && (
+              <div className="mt-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
+                {attachments.map((att) => {
+                  const badge = getDocBadge(att.extension);
+                  return (
+                    <div
+                      key={att.id}
+                      onClick={() => onPreviewAttachment(att)}
+                      className="group flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200/75 bg-white px-2.5 py-2 transition hover:border-sky-300 hover:shadow-2xs dark:border-slate-800 dark:bg-[#151B26] dark:hover:border-sky-500/40"
+                    >
+                      <div
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${badge.colorClass}`}
+                      >
+                        {badge.icon}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
+                          {att.originalName}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-2 text-[10.5px] text-slate-400 tabular-nums dark:text-slate-500">
+                          <span>{badge.label}</span>
+                          <span>{formatFileSize(att.fileSize)}</span>
+                          <span>{formatTimeShort(att.createdAt)}</span>
+                        </div>
+                      </div>
+                      <div
+                        className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onOpenAttachmentExternal(att.id)}
+                          title="用系统默认程序打开"
+                          className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/15 dark:hover:text-sky-300"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRevealAttachment(att.id)}
+                          title="在文件夹中定位"
+                          className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteAttachment(att.id)}
+                          title="移除此归档文档"
+                          className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-[10.5px] text-slate-400 tabular-nums dark:text-slate-500">
-                      <span>{badge.label}</span>
-                      <span>{formatFileSize(att.fileSize)}</span>
-                      <span>{formatTimeShort(att.createdAt)}</span>
-                    </div>
-                  </div>
-                  <div
-                    className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onOpenAttachmentExternal(att.id)}
-                      title="用系统默认程序打开"
-                      className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/15 dark:hover:text-sky-300"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRevealAttachment(att.id)}
-                      title="在文件夹中定位"
-                      className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                    >
-                      <FolderOpen className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteAttachment(att.id)}
-                      title="移除此归档文档"
-                      className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
         )}
       </div>
     </aside>

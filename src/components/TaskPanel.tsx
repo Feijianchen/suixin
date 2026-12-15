@@ -1,13 +1,16 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Bell,
   CalendarClock,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
+  CornerDownRight,
   GripVertical,
+  ListPlus,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -16,13 +19,21 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { CreateTaskInput, TaskItem, UpdateTaskInput } from "../types";
+import type {
+  AttachmentItem,
+  CreateTaskInput,
+  DailySummary,
+  SubTaskItem,
+  TaskItem,
+  UpdateTaskInput,
+} from "../types";
 import {
   addDaysISO,
   addMinutesToTime,
   formatTimeRange,
   getFriendlyDateTitle,
   getTodayISO,
+  getWeekDays,
   isTaskOngoingNow,
   parseNaturalTimeFromInput,
   timeToMinutes,
@@ -32,11 +43,20 @@ interface TaskPanelProps {
   selectedDate: string;
   onSelectDate: (date: string) => void;
   tasks: TaskItem[];
+  summaries: Record<string, DailySummary>;
+  attachments: AttachmentItem[];
   summaryPanelOpen: boolean;
   onToggleSummaryPanel: () => void;
   onCreateTask: (input: CreateTaskInput) => Promise<void>;
   onUpdateTask: (input: UpdateTaskInput) => Promise<void>;
   onDeleteTask: (id: string) => Promise<void>;
+  onAddSubtask: (taskId: string, title: string) => Promise<void>;
+  onUpdateSubtask: (
+    taskId: string,
+    subtaskId: string,
+    patch: { title?: string; completed?: boolean }
+  ) => Promise<void>;
+  onDeleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   onReorderTasks: (date: string, orderedIds: string[]) => Promise<void>;
   onPostponeUnfinished: (fromDate: string, toDate: string) => Promise<void>;
   onFocusTaskInPomodoro: (task: TaskItem) => void;
@@ -54,11 +74,16 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
   selectedDate,
   onSelectDate,
   tasks,
+  summaries,
+  attachments,
   summaryPanelOpen,
   onToggleSummaryPanel,
   onCreateTask,
   onUpdateTask,
   onDeleteTask,
+  onAddSubtask,
+  onUpdateSubtask,
+  onDeleteSubtask,
   onReorderTasks,
   onPostponeUnfinished,
   onFocusTaskInPomodoro,
@@ -75,6 +100,42 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
 
   const today = getTodayISO();
   const dateInfo = getFriendlyDateTitle(selectedDate);
+  const weekDays = useMemo(() => getWeekDays(selectedDate), [selectedDate]);
+  const isCurrentWeek = useMemo(
+    () => weekDays.some((d) => d.date === today),
+    [weekDays, today]
+  );
+
+  // Per-day metadata for the top week strip
+  const weekDayMeta = useMemo(() => {
+    const map = new Map<
+      string,
+      { total: number; done: number; hasNote: boolean }
+    >();
+    const datesInWeek = new Set(weekDays.map((w) => w.date));
+    for (const t of tasks) {
+      if (!datesInWeek.has(t.date)) continue;
+      const cur = map.get(t.date) ?? { total: 0, done: 0, hasNote: false };
+      cur.total += 1;
+      if (t.completed) cur.done += 1;
+      map.set(t.date, cur);
+    }
+    for (const d of datesInWeek) {
+      const hasSummary = Boolean(summaries[d]?.content.trim());
+      if (hasSummary) {
+        const cur = map.get(d) ?? { total: 0, done: 0, hasNote: false };
+        cur.hasNote = true;
+        map.set(d, cur);
+      }
+    }
+    for (const a of attachments) {
+      if (!datesInWeek.has(a.date)) continue;
+      const cur = map.get(a.date) ?? { total: 0, done: 0, hasNote: false };
+      cur.hasNote = true;
+      map.set(a.date, cur);
+    }
+    return map;
+  }, [weekDays, tasks, summaries, attachments]);
 
   // Live natural time hint when user hasn't explicitly picked time
   const naturalParsed = useMemo(() => {
@@ -106,7 +167,8 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
   }, [tasks, selectedDate]);
 
   const unfinishedCount = totalCount - completedCount;
-  const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+  const progressPct =
+    totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   const clearTimeDraft = () => {
     setStartTime("");
@@ -136,7 +198,6 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
       finalEnd = naturalParsed.endTime;
     }
 
-    // Ensure startTime <= endTime if both set; if endTime only, move to startTime
     if (!finalStart && finalEnd) {
       finalStart = finalEnd;
       finalEnd = null;
@@ -180,15 +241,114 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
     await onReorderTasks(selectedDate, ids);
   };
 
-  const postponeTarget = selectedDate < today ? today : addDaysISO(selectedDate, 1);
-  const postponeLabel = selectedDate < today ? "顺延未完成至今天" : "顺延未完成至明天";
+  const postponeTarget =
+    selectedDate < today ? today : addDaysISO(selectedDate, 1);
+  const postponeLabel =
+    selectedDate < today ? "顺延未完成至今天" : "顺延未完成至明天";
 
   return (
-    <section className="flex h-full min-w-0 flex-1 flex-col bg-white dark:bg-[#0F141C]">
-      {/* Top date header */}
-      <header className="flex items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800/80">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1">
+    <section className="flex h-full min-w-[280px] flex-1 flex-col bg-white dark:bg-[#0F141C]">
+      {/* Week Strip (Mon - Sun quick jump) */}
+      <div className="border-b border-slate-100 bg-[#FAFBFD] px-4 py-2.5 select-none dark:border-slate-800/80 dark:bg-[#111722]">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onSelectDate(addDaysISO(selectedDate, -7))}
+            title="上一周"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+
+          <div className="grid min-w-0 flex-1 grid-cols-7 gap-1">
+            {weekDays.map((day) => {
+              const isSelected = day.date === selectedDate;
+              const isToday = day.date === today;
+              const meta = weekDayMeta.get(day.date);
+              const hasPending = meta && meta.total > meta.done;
+              const allDone = meta && meta.total > 0 && meta.total === meta.done;
+              const hasNote = meta?.hasNote;
+
+              return (
+                <button
+                  key={day.date}
+                  type="button"
+                  onClick={() => onSelectDate(day.date)}
+                  className={`flex flex-col items-center justify-center rounded-xl py-1.5 transition ${
+                    isSelected
+                      ? "bg-sky-500 text-white shadow-xs shadow-sky-500/25"
+                      : isToday
+                        ? "bg-sky-50 text-sky-700 ring-1 ring-sky-200/80 hover:bg-sky-100/70 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30"
+                        : "text-slate-600 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800/70"
+                  }`}
+                >
+                  <span
+                    className={`text-[10.5px] leading-none font-medium ${
+                      isSelected
+                        ? "text-sky-100"
+                        : isToday
+                          ? "text-sky-600 dark:text-sky-300"
+                          : "text-slate-400 dark:text-slate-500"
+                    }`}
+                  >
+                    {day.weekday}
+                  </span>
+                  <span className="mt-1 text-xs leading-none font-semibold tabular-nums">
+                    {day.day}
+                  </span>
+                  <span className="mt-1 flex h-1 items-center gap-0.5">
+                    {hasPending && (
+                      <span
+                        className={`h-1 w-1 rounded-full ${
+                          isSelected ? "bg-white" : "bg-sky-500"
+                        }`}
+                      />
+                    )}
+                    {allDone && (
+                      <span
+                        className={`h-1 w-1 rounded-full ${
+                          isSelected ? "bg-white" : "bg-emerald-500"
+                        }`}
+                      />
+                    )}
+                    {hasNote && (
+                      <span
+                        className={`h-1 w-1 rounded-full ${
+                          isSelected ? "bg-amber-200" : "bg-amber-400"
+                        }`}
+                      />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onSelectDate(addDaysISO(selectedDate, 7))}
+            title="下一周"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+
+          {!isCurrentWeek && (
+            <button
+              type="button"
+              onClick={() => onSelectDate(today)}
+              className="shrink-0 rounded-lg bg-sky-50 px-2 py-1 text-[11px] font-medium text-sky-600 transition hover:bg-sky-100 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25"
+            >
+              本周
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Selected date header */}
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3 dark:border-slate-800/80">
+        <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-0.5">
             <button
               onClick={() => onSelectDate(addDaysISO(selectedDate, -1))}
               title="前一天"
@@ -207,7 +367,7 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
 
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              <h1 className="text-[17px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                 {dateInfo.main}
               </h1>
               <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
@@ -237,7 +397,7 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {unfinishedCount > 0 && (
             <button
               onClick={() => onPostponeUnfinished(selectedDate, postponeTarget)}
@@ -268,7 +428,7 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
       </header>
 
       {/* Quick-add bar with optional time range */}
-      <div className="px-6 pt-4 pb-2">
+      <div className="px-5 pt-3.5 pb-2">
         <form
           onSubmit={handleSubmit}
           className="rounded-xl border border-slate-200/90 bg-slate-50/60 transition focus-within:border-sky-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-sky-500/15 dark:border-slate-800 dark:bg-slate-900/50 dark:focus-within:border-sky-500/60 dark:focus-within:bg-slate-900"
@@ -279,11 +439,10 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
               type="text"
               value={titleInput}
               onChange={(e) => setTitleInput(e.target.value)}
-              placeholder="输入事件后回车添加（可选：点击右侧时钟，或输入 14:00-16:00 评审需求）"
+              placeholder="输入事件后回车添加（可选：点击时钟或输入 14:00-16:00 评审需求）"
               className="min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
 
-            {/* Active or toggleable time-range capsule */}
             {startTime ? (
               <span className="flex shrink-0 items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700 tabular-nums dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300">
                 <button
@@ -334,7 +493,6 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
             </button>
           </div>
 
-          {/* Optional time range & note drawer */}
           {showTimePicker && (
             <div className="border-t border-slate-200/70 px-3.5 py-2.5 dark:border-slate-800">
               <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -407,7 +565,7 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
       </div>
 
       {/* Main Task Lists */}
-      <div className="flex-1 overflow-y-auto px-6 py-3">
+      <div className="flex-1 overflow-y-auto px-5 py-3">
         {totalCount === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-slate-400 dark:text-slate-500">
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800/80 dark:text-slate-500">
@@ -417,12 +575,11 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
               这一天还没有安排计划
             </p>
             <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
-              在上方输入任务直接回车，或像「14:00-16:00 写方案」一样划定时间段
+              在上方输入任务直接回车，创建后还可为每项任务拆分添加子任务
             </p>
           </div>
         ) : (
           <div className="space-y-6 pb-8">
-            {/* Timed Schedule Section */}
             {timedTasks.length > 0 && (
               <div>
                 <div className="mb-2 flex items-center gap-2">
@@ -434,7 +591,7 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
                   </span>
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   {timedTasks.map((task) => {
                     const ongoing =
                       !task.completed &&
@@ -451,6 +608,13 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
                         onEdit={() => setEditingTask(task)}
                         onDelete={() => onDeleteTask(task.id)}
                         onFocus={() => onFocusTaskInPomodoro(task)}
+                        onAddSubtask={(title) => onAddSubtask(task.id, title)}
+                        onUpdateSubtask={(subId, patch) =>
+                          onUpdateSubtask(task.id, subId, patch)
+                        }
+                        onDeleteSubtask={(subId) =>
+                          onDeleteSubtask(task.id, subId)
+                        }
                       />
                     );
                   })}
@@ -458,7 +622,6 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
               </div>
             )}
 
-            {/* Untimed Todo Section */}
             {untimedTasks.length > 0 && (
               <div>
                 <div className="mb-2 flex items-center gap-2">
@@ -470,7 +633,7 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
                   </span>
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   {untimedTasks.map((task) => (
                     <TaskRow
                       key={task.id}
@@ -486,6 +649,11 @@ export const TaskPanel: React.FC<TaskPanelProps> = ({
                       onEdit={() => setEditingTask(task)}
                       onDelete={() => onDeleteTask(task.id)}
                       onFocus={() => onFocusTaskInPomodoro(task)}
+                      onAddSubtask={(title) => onAddSubtask(task.id, title)}
+                      onUpdateSubtask={(subId, patch) =>
+                        onUpdateSubtask(task.id, subId, patch)
+                      }
+                      onDeleteSubtask={(subId) => onDeleteSubtask(task.id, subId)}
                     />
                   ))}
                 </div>
@@ -521,6 +689,12 @@ interface TaskRowProps {
   onEdit: () => void;
   onDelete: () => void;
   onFocus: () => void;
+  onAddSubtask: (title: string) => Promise<void>;
+  onUpdateSubtask: (
+    subtaskId: string,
+    patch: { title?: string; completed?: boolean }
+  ) => Promise<void>;
+  onDeleteSubtask: (subtaskId: string) => Promise<void>;
 }
 
 const TaskRow: React.FC<TaskRowProps> = ({
@@ -534,8 +708,40 @@ const TaskRow: React.FC<TaskRowProps> = ({
   onEdit,
   onDelete,
   onFocus,
+  onAddSubtask,
+  onUpdateSubtask,
+  onDeleteSubtask,
 }) => {
+  const subtasks = task.subtasks ?? [];
+  const subDoneCount = subtasks.filter((s) => s.completed).length;
+  const [subExpanded, setSubExpanded] = useState(subtasks.length > 0);
+  const [showAddInput, setShowAddInput] = useState(false);
+  const [subDraft, setSubDraft] = useState("");
+  const [addingSub, setAddingSub] = useState(false);
+  const subInputRef = useRef<HTMLInputElement>(null);
+
   const timeText = formatTimeRange(task.startTime, task.endTime);
+
+  const openSubtaskComposer = () => {
+    setSubExpanded(true);
+    setShowAddInput(true);
+    setTimeout(() => subInputRef.current?.focus(), 20);
+  };
+
+  const handleAddSub = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = subDraft.trim();
+    if (!val || addingSub) return;
+    setAddingSub(true);
+    try {
+      await onAddSubtask(val);
+      setSubDraft("");
+      setSubExpanded(true);
+      setTimeout(() => subInputRef.current?.focus(), 20);
+    } finally {
+      setAddingSub(false);
+    }
+  };
 
   return (
     <div
@@ -543,111 +749,302 @@ const TaskRow: React.FC<TaskRowProps> = ({
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className={`group flex items-start gap-2.5 rounded-xl border px-3 py-2.5 transition ${
+      className={`group rounded-xl border transition ${
         ongoing
           ? "border-sky-300/90 bg-sky-50/45 shadow-xs dark:border-sky-500/40 dark:bg-sky-500/10"
-          : "border-slate-100 bg-white hover:border-slate-200 hover:bg-slate-50/50 dark:border-slate-800/70 dark:bg-[#131923] dark:hover:border-slate-700/80 dark:hover:bg-slate-800/40"
+          : "border-slate-100 bg-white hover:border-slate-200 hover:bg-slate-50/40 dark:border-slate-800/70 dark:bg-[#131923] dark:hover:border-slate-700/80 dark:hover:bg-slate-800/35"
       }`}
     >
-      {draggable && (
-        <span className="mt-1 hidden cursor-grab text-slate-300 group-hover:inline-flex dark:text-slate-600">
-          <GripVertical className="h-3.5 w-3.5" />
-        </span>
-      )}
+      {/* Main Task Row */}
+      <div className="flex items-start gap-2.5 px-3 py-2.5">
+        {draggable && (
+          <span className="mt-1 hidden cursor-grab text-slate-300 group-hover:inline-flex dark:text-slate-600">
+            <GripVertical className="h-3.5 w-3.5" />
+          </span>
+        )}
 
-      {/* Checkbox */}
-      <button
-        type="button"
-        onClick={onToggle}
-        className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition ${
-          task.completed
-            ? "border-emerald-500 bg-emerald-500 text-white"
-            : "border-slate-300 bg-white hover:border-sky-500 dark:border-slate-600 dark:bg-slate-900 dark:hover:border-sky-400"
-        }`}
-      >
-        {task.completed && <Check className="h-3 w-3 stroke-[2.6]" />}
-      </button>
+        <button
+          type="button"
+          onClick={onToggle}
+          className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition ${
+            task.completed
+              ? "border-emerald-500 bg-emerald-500 text-white"
+              : "border-slate-300 bg-white hover:border-sky-500 dark:border-slate-600 dark:bg-slate-900 dark:hover:border-sky-400"
+          }`}
+        >
+          {task.completed && <Check className="h-3 w-3 stroke-[2.6]" />}
+        </button>
 
-      {/* Content */}
-      <div className="min-w-0 flex-1" onDoubleClick={onEdit}>
-        <div className="flex flex-wrap items-center gap-2">
-          {timeText && (
+        <div className="min-w-0 flex-1" onDoubleClick={onEdit}>
+          <div className="flex flex-wrap items-center gap-2">
+            {timeText && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums ${
+                  task.completed
+                    ? "bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500"
+                    : ongoing
+                      ? "bg-sky-500 text-white"
+                      : "bg-sky-50 text-sky-700 ring-1 ring-sky-200/70 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/25"
+                }`}
+              >
+                {ongoing && (
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                )}
+                {timeText}
+              </span>
+            )}
+
             <span
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums ${
+              className={`text-[13.5px] leading-snug break-words ${
                 task.completed
-                  ? "bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500"
-                  : ongoing
-                    ? "bg-sky-500 text-white"
-                    : "bg-sky-50 text-sky-700 ring-1 ring-sky-200/70 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/25"
+                  ? "text-slate-400 line-through dark:text-slate-500"
+                  : "font-medium text-slate-800 dark:text-slate-100"
               }`}
             >
-              {ongoing && (
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
-              )}
-              {timeText}
+              {task.title}
             </span>
-          )}
 
-          <span
-            className={`text-[13.5px] leading-snug break-words ${
-              task.completed
-                ? "text-slate-400 line-through dark:text-slate-500"
-                : "font-medium text-slate-800 dark:text-slate-100"
-            }`}
-          >
-            {task.title}
-          </span>
+            {subtasks.length > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSubExpanded((v) => !v);
+                }}
+                title={subExpanded ? "收起子任务" : "展开子任务"}
+                className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums transition ${
+                  subDoneCount === subtasks.length
+                    ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300"
+                    : "bg-slate-100 text-slate-500 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700"
+                }`}
+              >
+                {subExpanded ? (
+                  <ChevronDown className="h-3 w-3" />
+                ) : (
+                  <ChevronRight className="h-3 w-3" />
+                )}
+                <span>
+                  {subDoneCount}/{subtasks.length}
+                </span>
+              </button>
+            )}
 
-          {task.remindBeforeMinutes !== null && !task.completed && (
-            <span
-              title={
-                task.remindBeforeMinutes === 0
-                  ? "准点提醒"
-                  : `提前 ${task.remindBeforeMinutes} 分钟提醒`
-              }
-              className="text-amber-500/90"
-            >
-              <Bell className="h-3 w-3" />
-            </span>
+            {task.remindBeforeMinutes !== null && !task.completed && (
+              <span
+                title={
+                  task.remindBeforeMinutes === 0
+                    ? "准点提醒"
+                    : `提前 ${task.remindBeforeMinutes} 分钟提醒`
+                }
+                className="text-amber-500/90"
+              >
+                <Bell className="h-3 w-3" />
+              </span>
+            )}
+          </div>
+
+          {task.note && (
+            <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              {task.note}
+            </p>
           )}
         </div>
 
-        {task.note && (
-          <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            {task.note}
-          </p>
-        )}
-      </div>
-
-      {/* Hover Actions */}
-      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
-        {!task.completed && (
+        {/* Hover Actions */}
+        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
           <button
             type="button"
-            onClick={onFocus}
-            title="为此任务开启番茄专注"
+            onClick={openSubtaskComposer}
+            title="添加子任务"
             className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/15 dark:hover:text-sky-300"
           >
-            <Play className="h-3.5 w-3.5" />
+            <ListPlus className="h-3.5 w-3.5" />
           </button>
-        )}
-        <button
-          type="button"
-          onClick={onEdit}
-          title="编辑内容或时间段"
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={onDelete}
-          title="删除"
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
+          {!task.completed && (
+            <button
+              type="button"
+              onClick={onFocus}
+              title="为此任务开启番茄专注"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-500/15 dark:hover:text-sky-300"
+            >
+              <Play className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onEdit}
+            title="编辑内容或时间段"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onDelete}
+            title="删除"
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
+
+      {/* Subtasks Area (expanded when subtasks exist or user clicked + Subtask) */}
+      {(subExpanded || showAddInput) && (subtasks.length > 0 || showAddInput) && (
+        <div className="border-t border-slate-100/90 px-3 pt-2 pb-2.5 pl-9 dark:border-slate-800/70">
+          {subtasks.length > 0 && (
+            <div className="space-y-1">
+              {subtasks.map((sub) => (
+                <SubTaskRow
+                  key={sub.id}
+                  sub={sub}
+                  onToggle={() =>
+                    onUpdateSubtask(sub.id, { completed: !sub.completed })
+                  }
+                  onRename={(newTitle) =>
+                    onUpdateSubtask(sub.id, { title: newTitle })
+                  }
+                  onDelete={() => onDeleteSubtask(sub.id)}
+                />
+              ))}
+            </div>
+          )}
+
+          {showAddInput ? (
+            <form
+              onSubmit={handleAddSub}
+              className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-sky-200/80 bg-white px-2 py-1 focus-within:border-sky-400 dark:border-sky-500/30 dark:bg-slate-900/80"
+            >
+              <CornerDownRight className="h-3 w-3 shrink-0 text-sky-400" />
+              <input
+                ref={subInputRef}
+                type="text"
+                value={subDraft}
+                onChange={(e) => setSubDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setSubDraft("");
+                    setShowAddInput(false);
+                  }
+                }}
+                placeholder="输入子任务，回车创建（Esc 收起）"
+                className="min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none placeholder:text-slate-400 dark:text-slate-200 dark:placeholder:text-slate-500"
+              />
+              <button
+                type="submit"
+                disabled={!subDraft.trim() || addingSub}
+                className="rounded bg-sky-500 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-sky-600 disabled:opacity-40"
+              >
+                添加
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSubDraft("");
+                  setShowAddInput(false);
+                }}
+                className="rounded p-0.5 text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              onClick={openSubtaskComposer}
+              className="mt-1.5 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-slate-400 transition hover:bg-slate-100 hover:text-sky-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-sky-400"
+            >
+              <Plus className="h-3 w-3" />
+              <span>添加子任务</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface SubTaskRowProps {
+  sub: SubTaskItem;
+  onToggle: () => void;
+  onRename: (title: string) => Promise<void>;
+  onDelete: () => void;
+}
+
+const SubTaskRow: React.FC<SubTaskRowProps> = ({
+  sub,
+  onToggle,
+  onRename,
+  onDelete,
+}) => {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(sub.title);
+
+  const commit = async () => {
+    const trimmed = draft.trim();
+    setEditing(false);
+    if (trimmed && trimmed !== sub.title) {
+      await onRename(trimmed);
+    } else {
+      setDraft(sub.title);
+    }
+  };
+
+  return (
+    <div className="group/sub flex items-center gap-2 rounded-lg px-1.5 py-1 transition hover:bg-slate-100/75 dark:hover:bg-slate-800/50">
+      <button
+        type="button"
+        onClick={onToggle}
+        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition ${
+          sub.completed
+            ? "border-emerald-500 bg-emerald-500 text-white"
+            : "border-slate-300 bg-white hover:border-sky-500 dark:border-slate-600 dark:bg-slate-900"
+        }`}
+      >
+        {sub.completed && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+      </button>
+
+      {editing ? (
+        <input
+          type="text"
+          value={draft}
+          autoFocus
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => void commit()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void commit();
+            if (e.key === "Escape") {
+              setDraft(sub.title);
+              setEditing(false);
+            }
+          }}
+          className="min-w-0 flex-1 rounded border border-sky-400 bg-white px-1.5 py-0.5 text-xs text-slate-800 outline-none dark:bg-slate-900 dark:text-slate-100"
+        />
+      ) : (
+        <span
+          onDoubleClick={() => {
+            setDraft(sub.title);
+            setEditing(true);
+          }}
+          title="双击编辑子任务"
+          className={`min-w-0 flex-1 text-xs leading-snug break-words ${
+            sub.completed
+              ? "text-slate-400 line-through dark:text-slate-500"
+              : "text-slate-700 dark:text-slate-200"
+          }`}
+        >
+          {sub.title}
+        </span>
+      )}
+
+      <button
+        type="button"
+        onClick={onDelete}
+        title="删除子任务"
+        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-400 opacity-0 transition group-hover/sub:opacity-100 hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-500/15"
+      >
+        <X className="h-3 w-3" />
+      </button>
     </div>
   );
 };
@@ -658,7 +1055,11 @@ interface TaskEditModalProps {
   onSave: (patch: UpdateTaskInput) => Promise<void>;
 }
 
-const TaskEditModal: React.FC<TaskEditModalProps> = ({ task, onClose, onSave }) => {
+const TaskEditModal: React.FC<TaskEditModalProps> = ({
+  task,
+  onClose,
+  onSave,
+}) => {
   const [title, setTitle] = useState(task.title);
   const [note, setNote] = useState(task.note);
   const [date, setDate] = useState(task.date);
