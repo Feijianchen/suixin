@@ -80,6 +80,117 @@ function defaultSettings(): AppSettings {
   };
 }
 
+function seedOnlineDemoStore(): StoreData {
+  const today = getTodayISO();
+  const now = new Date().toISOString();
+  return {
+    version: 1,
+    tasks: [
+      {
+        id: "demo-task-1",
+        date: today,
+        title: "晨会同步本周项目进度",
+        note: "对齐接口交付时间",
+        startTime: "09:30",
+        endTime: "10:30",
+        remindBeforeMinutes: 5,
+        reminded: true,
+        completed: true,
+        subtasks: [],
+        sortOrder: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "demo-task-2",
+        date: today,
+        title: "评审新版工作计划方案",
+        note: "重点核对时间段与每日总结导出格式",
+        startTime: "14:00",
+        endTime: "16:00",
+        remindBeforeMinutes: 15,
+        reminded: false,
+        completed: false,
+        subtasks: [
+          {
+            id: "demo-sub-1",
+            title: "梳理核心交互流程",
+            completed: true,
+            createdAt: now,
+          },
+          {
+            id: "demo-sub-2",
+            title: "确认归档文档预览体验",
+            completed: false,
+            createdAt: now,
+          },
+        ],
+        sortOrder: 1,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "demo-task-3",
+        date: today,
+        title: "整理本周工作周报",
+        note: "",
+        startTime: null,
+        endTime: null,
+        remindBeforeMinutes: null,
+        reminded: false,
+        completed: false,
+        subtasks: [],
+        sortOrder: 2,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    memos: [
+      {
+        id: "demo-memo-1",
+        content: "给合作方回复方案确认邮件",
+        pinned: true,
+        completed: false,
+        completedDate: null,
+        completedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "demo-memo-2",
+        content: "备份项目资料到移动硬盘",
+        pinned: false,
+        completed: false,
+        completedDate: null,
+        completedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: "demo-memo-3",
+        content: "提交上月差旅报销单",
+        pinned: false,
+        completed: true,
+        completedDate: today,
+        completedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    summaries: {
+      [today]: {
+        date: today,
+        content:
+          "### 今日进展\n- 完成晨会同步，明确本周排期\n- 推进新版方案评审，整理待确认项\n\n### 明日计划\n- 落实方案细节并完成周报导出",
+        updatedAt: now,
+      },
+    },
+    attachments: [],
+    pomodoroSessions: [],
+    settings: defaultSettings(),
+  };
+}
+
 function readLocalStore(): StoreData {
   try {
     const raw = localStorage.getItem(LS_KEY);
@@ -101,15 +212,13 @@ function readLocalStore(): StoreData {
   } catch {
     // ignore
   }
-  return {
-    version: 1,
-    tasks: [],
-    memos: [],
-    summaries: {},
-    attachments: [],
-    pomodoroSessions: [],
-    settings: defaultSettings(),
-  };
+  const seeded = seedOnlineDemoStore();
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify(seeded));
+  } catch {
+    // ignore
+  }
+  return seeded;
 }
 
 function writeLocalStore(data: StoreData) {
@@ -710,7 +819,8 @@ export const api = {
     if (isTauriRuntime()) {
       return invoke<boolean>("toggle_floating_window");
     }
-    window.open("/?mode=floating", "suixin-floating", "width=340,height=480");
+    const url = new URL("?mode=floating", window.location.href).toString();
+    window.open(url, "suixin-floating", "width=340,height=480");
     return true;
   },
 
