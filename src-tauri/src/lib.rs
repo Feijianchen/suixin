@@ -10,7 +10,7 @@ use std::time::Duration;
 use storage::{persist_store, AppState};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager, WindowEvent};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
 fn parse_hhmm(s: &str) -> Option<i32> {
@@ -82,7 +82,19 @@ fn spawn_reminder_worker(app_handle: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 随心为纯离线本地应用，禁用 WebView2 系统代理，避免代理软件拦截 ipc.localhost 导致卡加载
+    #[cfg(target_os = "windows")]
+    {
+        std::env::set_var(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "--no-proxy-server",
+        );
+    }
+
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let _ = show_main_internal(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -109,11 +121,49 @@ pub fn run() {
                 )
             };
 
+            // 必须先注册 AppState，再创建窗口，彻底避免前端首屏加载快于 manage() 导致的 state not managed 竞态
             app.manage(app_state);
 
-            if let Some(floating) = app.get_webview_window("floating") {
-                let _ = floating.set_always_on_top(always_on_top);
+            let mut main_builder =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("随心")
+                    .inner_size(1160.0, 740.0)
+                    .min_inner_size(880.0, 580.0)
+                    .center()
+                    .resizable(true)
+                    .visible(true);
+            #[cfg(target_os = "windows")]
+            {
+                main_builder = main_builder.additional_browser_args("--no-proxy-server");
             }
+            if let Some(icon) = app.default_window_icon() {
+                main_builder = main_builder.icon(icon.clone())?;
+            }
+            main_builder.build()?;
+
+            let mut floating_builder = WebviewWindowBuilder::new(
+                app,
+                "floating",
+                WebviewUrl::App("index.html?mode=floating".into()),
+            )
+            .title("随心 · 悬浮清单")
+            .inner_size(330.0, 470.0)
+            .min_inner_size(270.0, 320.0)
+            .resizable(true)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(always_on_top)
+            .skip_taskbar(true)
+            .visible(false);
+            #[cfg(target_os = "windows")]
+            {
+                floating_builder = floating_builder.additional_browser_args("--no-proxy-server");
+            }
+            if let Some(icon) = app.default_window_icon() {
+                floating_builder = floating_builder.icon(icon.clone())?;
+            }
+            floating_builder.build()?;
 
             // Register global shortcut (ignore conflict errors softly on startup)
             let _ = register_shortcut_internal(app.handle(), &shortcut);

@@ -1,7 +1,7 @@
 {
   "name": "suixin",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "随心 — 极简桌面工作计划、日程时间段与每日总结工具",
   "type": "module",
   "scripts": {

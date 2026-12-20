@@ -68,6 +68,7 @@ const MainApp: React.FC = () => {
   const initDate = parseISODate(today);
 
   const [store, setStore] = useState<StoreData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [dataDir, setDataDir] = useState("");
   const [dataRevision, setDataRevision] = useState(0);
   const [activeView, setActiveView] = useState<MainView>("today");
@@ -114,20 +115,32 @@ const MainApp: React.FC = () => {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
 
-  const loadAll = useCallback(async () => {
-    try {
-      const snap = await api.getAllData();
-      setStore(snap.data);
-      setDataDir(snap.dataDir);
-      setDataRevision((v) => v + 1);
-      setSidebarWidth(snap.data.settings.sidebarWidth ?? 248);
-      setMemoPanelWidth(snap.data.settings.memoPanelWidth ?? 256);
-      setSummaryWidth(snap.data.settings.summaryWidth ?? 360);
-      setAttachmentsHeight(snap.data.settings.attachmentsHeight ?? 220);
-    } catch (err) {
-      showToast(`加载数据失败: ${String(err)}`);
-    }
-  }, [showToast]);
+  const loadAll = useCallback(
+    async (retryLeft = 3) => {
+      try {
+        setLoadError(null);
+        const snap = await api.getAllData();
+        setStore(snap.data);
+        setDataDir(snap.dataDir);
+        setDataRevision((v) => v + 1);
+        setSidebarWidth(snap.data.settings.sidebarWidth ?? 248);
+        setMemoPanelWidth(snap.data.settings.memoPanelWidth ?? 256);
+        setSummaryWidth(snap.data.settings.summaryWidth ?? 360);
+        setAttachmentsHeight(snap.data.settings.attachmentsHeight ?? 220);
+      } catch (err) {
+        if (retryLeft > 0) {
+          window.setTimeout(() => {
+            void loadAll(retryLeft - 1);
+          }, 250);
+          return;
+        }
+        const msg = `加载数据失败: ${String(err)}`;
+        setLoadError(msg);
+        showToast(msg);
+      }
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     void loadAll();
@@ -340,8 +353,21 @@ const MainApp: React.FC = () => {
 
   if (!store) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-white text-xs text-slate-400 dark:bg-[#0F141C]">
-        正在加载随心...
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-white px-6 text-center text-xs text-slate-400 dark:bg-[#0F141C]">
+        {loadError ? (
+          <>
+            <p className="max-w-md text-rose-500">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-sky-600"
+            >
+              重新加载
+            </button>
+          </>
+        ) : (
+          <span>正在加载随心...</span>
+        )}
       </div>
     );
   }
