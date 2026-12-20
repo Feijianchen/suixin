@@ -6,12 +6,12 @@
 
 **一款极简、轻量、纯本地离线的 Windows 工作计划、可选时间段日程、随心记与每日总结工具**
 
-[![Release](https://img.shields.io/badge/Release-v0.2.1-0ea5e9?style=flat-square)](https://github.com/Feijianchen/list/releases/latest)
-[![Online Demo](https://img.shields.io/badge/在线体验-GitHub%20Pages-10b981?style=flat-square)](https://feijianchen.github.io/list/)
-[![Installer Size](https://img.shields.io/badge/Windows%20安装包-~1.7%20MB-6366f1?style=flat-square)](https://github.com/Feijianchen/list/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v0.2.1-0ea5e9?style=flat-square)](https://github.com/Feijianchen/suixin/releases/latest)
+[![Online Demo](https://img.shields.io/badge/在线体验-GitHub%20Pages-10b981?style=flat-square)](https://feijianchen.github.io/suixin/)
+[![Installer Size](https://img.shields.io/badge/Windows%20安装包-~1.7%20MB-6366f1?style=flat-square)](https://github.com/Feijianchen/suixin/releases/latest)
 [![Tech Stack](https://img.shields.io/badge/Built%20with-Tauri%20v2%20%2B%20React%20%2B%20Rust-f59e0b?style=flat-square)](https://v2.tauri.app/)
 
-**[🌐 在线体验窗口（免安装）](https://feijianchen.github.io/list/) · [⬇️ 下载 Windows 安装包](https://github.com/Feijianchen/list/releases/latest) · [📖 功能介绍](#-核心功能一览)**
+**[🌐 在线体验窗口（免安装）](https://feijianchen.github.io/suixin/) · [⬇️ 下载 Windows 安装包](https://github.com/Feijianchen/suixin/releases/latest) · [📖 功能介绍](#-核心功能一览)**
 
 </div>
 
@@ -20,11 +20,11 @@
 ## 🚀 立即开始使用
 
 ### 方式一：🌐 在线体验窗口（无需安装，打开即用）
-- **在线预览地址**：👉 **[https://feijianchen.github.io/list/](https://feijianchen.github.io/list/)**
+- **在线预览地址**：👉 **[https://feijianchen.github.io/suixin/](https://feijianchen.github.io/suixin/)**
 - 首次打开自动预置了一组示例任务、子任务、随心记与每日总结，可直接体验四栏拖拽/折叠、一周快捷切换、可选时间段、Markdown 总结、文档预览与导出等交互（数据保存在各自浏览器本地）。
 
 ### 方式二：💻 下载 Windows 桌面正式版（推荐，约 1.7 MB）
-- 前往 **[GitHub Releases 最新版本页面](https://github.com/Feijianchen/list/releases/latest)** 下载 `随心_0.2.1_x64-setup.exe`，双击一步安装即可使用，无需安装任何运行环境（Windows 10 / 11 自带 WebView2）。
+- 前往 **[GitHub Releases 最新版本页面](https://github.com/Feijianchen/suixin/releases/latest)** 下载 `随心_0.2.1_x64-setup.exe`，双击一步安装即可使用，无需安装任何运行环境（Windows 10 / 11 自带 WebView2）。
 - 相比网页预览版，**桌面正式版**额外提供完整原生能力：
   - 桌面**置顶/半透明迷你悬浮窗** + `Alt + K` 全局呼出快捷键
   - **系统托盘常驻**与日程**到点桌面原生通知提醒**
@@ -95,8 +95,8 @@
 
 ```bash
 # 1. 克隆仓库并安装依赖
-git clone https://github.com/Feijianchen/list.git
-cd list
+git clone https://github.com/Feijianchen/suixin.git
+cd suixin
 pnpm install
 
 # 2. 仅启动浏览器在线预览（毫秒级热更新）
